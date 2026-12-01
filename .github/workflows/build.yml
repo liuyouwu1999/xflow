@@ -1,0 +1,289 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_RUNTIME: "24.14.0"
+
+jobs:
+  msvc:
+    # 规范构建：MSVC /W4 /WX + 单测 + 红线扫描 + gitleaks + 双包 + 发布附件
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # gitleaks 必须看完整历史；浅克隆会假绿
+
+      - name: 红线扫描自测（扫描器自身行为）
+        run: python tools/check_forbidden.py --self-test
+
+      - name: 红线扫描（追踪文件）
+        run: python tools/check_forbidden.py --tracked-only
+
+      - name: README 规范检查
+        run: python tools/check_readme.py --self-test && python tools/check_readme.py
+
+      - name: gitleaks（完整历史）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tmp = Join-Path $env:RUNNER_TEMP 'xs-gitleaks'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          gh release download v8.30.1 -R gitleaks/gitleaks -p gitleaks_8.30.1_windows_x64.zip -D $tmp
+          if ($LASTEXITCODE -ne 0) { throw 'gitleaks 下载失败' }
+          $zip = Join-Path $tmp 'gitleaks_8.30.1_windows_x64.zip'
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e') {
+            throw "gitleaks 下载包哈希不符: $h"
+          }
+          Expand-Archive $zip -DestinationPath $tmp -Force
+          & (Join-Path $tmp 'gitleaks.exe') detect --source . --config .gitleaks.toml --redact --verbose --exit-code 1
+          if ($LASTEXITCODE -ne 0) { throw "gitleaks 发现泄漏（exit $LASTEXITCODE）" }
+
+      - name: 解析版本（tag v1.0.0.0 → 1.0.0.0；非 tag 用 1.0.0.0）
+        id: ver
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ($ref -match '^v(.+)$') { $v = $Matches[1] } else { $v = '1.0.0.0' }
+          if ($v -notmatch '^\d+\.\d+\.\d+(\.\d+)?([-+][0-9A-Za-z.-]+)?$') {
+            throw "非法版本号: $v"
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Configure (MSVC 默认)
+        run: cmake -S engine -B build/ci -DCMAKE_BUILD_TYPE=Release -DXS_VERSION="${{ steps.ver.outputs.version }}"
+
+      - name: Build
+        run: cmake --build build/ci --config Release
+
+      - name: 单测
+        run: ctest --test-dir build/ci -C Release --output-on-failure
+
+      - name: 自检（--self-test）
+        run: ./build/ci/Release/xstreaming-engine.exe --self-test
+
+      - name: 版本注入校验
+        shell: pwsh
+        run: |
+          $out = & ./build/ci/Release/xstreaming-engine.exe --version
+          if ($out -notmatch [regex]::Escape("${{ steps.ver.outputs.version }}")) {
+            throw "版本输出不含 tag 版本: $out"
+          }
+
+      - name: 遥测契约探针（对编译产物逐键验字符串）
+        run: python tools/check_telemetry_keys.py ./build/ci/Release/xstreaming-engine.exe
+
+      - name: THIRD_PARTY_NOTICES 一致性
+        run: |
+          python tools/gen_notices.py
+          python tools/gen_notices.py --check
+
+      - name: 应用层测试（协议/WS/CDP 会话/心跳监督/界面逻辑/界面渲染）
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 应用层测试运行
+        shell: pwsh
+        run: |
+          $tests = @(
+            'app/app_path_test.ts',
+            'app/powershell_test.ts',
+            'app/m4_test.ts',
+            'app/enhance_host_test.ts',
+            'app/m4_session_test.ts',
+            'app/ui_logic_test.ts',
+            'app/ui_render_test.ts'
+          )
+          $extra = @(Get-ChildItem app/update_*_test.ts -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $tests += $extra
+          foreach ($t in $tests) {
+            Write-Host "== $t"
+            node $t
+            if ($LASTEXITCODE -ne 0) { throw "test failed: $t" }
+          }
+
+      - name: 下载 Node 运行时（官方包 + SHA-256 校验）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $spec = Get-Content tools/node_runtime.json -Raw | ConvertFrom-Json
+          $tmp = Join-Path $env:RUNNER_TEMP 'xs-node'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          $zip = Join-Path $tmp 'node.zip'
+          Invoke-WebRequest -UseBasicParsing -Uri $spec.url -OutFile $zip
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $spec.sha256) { throw "Node 运行时哈希不符: $h" }
+          Expand-Archive $zip -DestinationPath $tmp -Force
+          New-Item -ItemType Directory -Force -Path 'runtime-tmp' | Out-Null
+          Copy-Item (Join-Path $tmp $spec.exe) 'runtime-tmp/node.exe'
+          Copy-Item (Join-Path $tmp $spec.license) 'runtime-tmp/LICENSE.node.txt'
+
+      - name: 下载 XStreaming 基座（官方包 + SHA-256 校验）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $spec = Get-Content tools/xstreaming_base.json -Raw | ConvertFrom-Json
+          New-Item -ItemType Directory -Force -Path 'xstreaming-base' | Out-Null
+          gh release download $spec.tag -R Geocld/XStreamingDesktop -p $spec.asset -D 'xstreaming-base'
+          if ($LASTEXITCODE -ne 0) { throw "XStreaming 基座下载失败" }
+          $path = Join-Path 'xstreaming-base' $spec.asset
+          $h = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne $spec.sha256) { throw "XStreaming 基座哈希不符: $h" }
+
+      - name: 组装标准包 + 完整包 + sums + body
+        shell: pwsh
+        run: |
+          python tools/package_release.py `
+            --version "${{ steps.ver.outputs.version }}" `
+            --engine build/ci/Release/xstreaming-engine.exe `
+            --launcher build/ci/Release/xflow.exe `
+            --node-exe runtime-tmp/node.exe `
+            --node-license runtime-tmp/LICENSE.node.txt `
+            --xstreaming-zip "xstreaming-base/$(Get-Content tools/xstreaming_base.json -Raw | ConvertFrom-Json | ForEach-Object { $_.asset })" `
+            --out dist --require-notes
+
+      - name: 发布包自校验
+        shell: pwsh
+        run: python tools/package_release.py --verify dist --version "${{ steps.ver.outputs.version }}"
+
+      - name: 更新器安装脚本隔离演练（dry-run / 回滚 / 正常替换）
+        shell: pwsh
+        run: python tools/test_updater_apply.py --zip "dist/xflow-${{ steps.ver.outputs.version }}-win-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-dist
+          path: dist/*
+          retention-days: 7
+
+  clangcl:
+    # 交叉验证：同一份源码必须同时过 clang-cl（CI 上的第二双眼睛）
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 红线扫描
+        run: python tools/check_forbidden.py --self-test && python tools/check_forbidden.py --tracked-only
+
+      - name: gitleaks（完整历史）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tmp = Join-Path $env:RUNNER_TEMP 'xs-gitleaks'
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          gh release download v8.30.1 -R gitleaks/gitleaks -p gitleaks_8.30.1_windows_x64.zip -D $tmp
+          if ($LASTEXITCODE -ne 0) { throw 'gitleaks 下载失败' }
+          $zip = Join-Path $tmp 'gitleaks_8.30.1_windows_x64.zip'
+          $h = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
+          if ($h -ne 'd29144deff3a68aa93ced33dddf84b7fdc26070add4aa0f4513094c8332afc4e') {
+            throw "gitleaks 下载包哈希不符: $h"
+          }
+          Expand-Archive $zip -DestinationPath $tmp -Force
+          & (Join-Path $tmp 'gitleaks.exe') detect --source . --config .gitleaks.toml --redact --verbose --exit-code 1
+          if ($LASTEXITCODE -ne 0) { throw "gitleaks 发现泄漏（exit $LASTEXITCODE）" }
+
+      - name: 解析版本
+        id: ver
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ($ref -match '^v(.+)$') { $v = $Matches[1] } else { $v = '1.0.0.0' }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: Configure (clang-cl toolset)
+        run: cmake -S engine -B build/clangcl -T ClangCL -DCMAKE_BUILD_TYPE=Release -DXS_VERSION="${{ steps.ver.outputs.version }}"
+
+      - name: Build
+        run: cmake --build build/clangcl --config Release
+
+      - name: 单测
+        run: ctest --test-dir build/clangcl -C Release --output-on-failure
+
+  release:
+    # 只有 tag 且两个构建都绿才发；附件 = 两个 zip + 两份 sums
+    needs: [msvc, clangcl]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-dist
+          path: dist
+
+      - name: 解析版本
+        id: ver
+        shell: pwsh
+        run: |
+          $ref = "${{ github.ref_name }}"
+          if ($ref -notmatch '^v(.+)$') { throw "不是 v 开头的 tag: $ref" }
+          "version=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - name: 前置查重（Release 不能已存在，API 计数）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $count = gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq 'length'
+          Write-Host "现有 Release 数量（含草稿）: $count"
+          if ([int]$count -gt 0) { throw "Release 已存在，禁止重复发版" }
+
+      - name: 独立终审门（发版说明必须含精确 GO 标记）
+        shell: pwsh
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $notes = Get-Content -Raw -LiteralPath "docs/releases/$v.md"
+          if ($notes -notmatch '(?im)^\s*独立终审结论\s*[:：]\s*GO\s*$') {
+            throw "docs/releases/$v.md 缺少「独立终审结论：GO」标记（独立终审记录不入库，由实施者与独立审查者线下完成），禁止发版"
+          }
+          if ($notes -match '(?i)xstreaming.{0,3}enhance') {
+            throw "发版说明含旧品牌变体，禁止发版"
+          }
+
+      - name: 创建 Release（4 个附件，body 带 sha256 围栏）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          gh release create "${{ github.ref_name }}" `
+            --repo "$env:GITHUB_REPOSITORY" `
+            --verify-tag `
+            --title "XFlow for XStreaming $v" `
+            --notes-file "dist/release-body.md" `
+            "dist/xflow-$v-win-x64.zip" `
+            "dist/xflow-$v-win-x64-full.zip" `
+            "dist/SHA256SUMS-$v.txt" `
+            "dist/SHA256SUMS.txt"
+          if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }
+
+      - name: 发版后核验（附件/sums/围栏逐字一致）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python tools/verify_release.py --tag "${{ github.ref_name }}" --dist dist --repo "$env:GITHUB_REPOSITORY"

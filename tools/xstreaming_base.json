@@ -1,0 +1,10 @@
+{
+  "version": "1.10.3",
+  "tag": "v1.10.3",
+  "asset": "XStreaming-1.10.3-win.zip",
+  "url": "https://github.com/Geocld/XStreamingDesktop/releases/download/v1.10.3/XStreaming-1.10.3-win.zip",
+  "sha256": "d01b08c9243577b2c85ec2aafc39ad93a2cbcad8358a631bad79fe07d996f177",
+  "size": 138218405,
+  "exe": "XStreaming.exe",
+  "license": "LICENSE"
+}

@@ -1,0 +1,56 @@
+# ---- 红线：秘密与用户数据，绝不入库 ----
+config.json
+config.json.*
+app-path.txt
+*.token
+*.session
+
+# ---- 红线：二进制不进仓库（发布走 CI artifact/Release）----
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.ilk
+*.cso
+*.asar
+
+# ---- 红线：日志（体积大且可能含用户数据）----
+*.log
+*.dmp
+*.mdmp
+*.etl
+*.trace
+
+# ---- 红线：发布包/模型/数据不进仓库 ----
+*.zip
+*.7z
+*.rar
+*.onnx
+*.engine
+*.trt
+*.plan
+*.pt
+*.pth
+
+# ---- 构建与工具缓存 ----
+build/
+out/
+dist/
+zig-cache/
+zig-local-cache/
+zig-out/
+.vs/
+.vscode/
+CMakeUserPresets.json
+__pycache__/
+node_modules/
+node-runtime/
+node-runtime.zip
+runtime-tmp/
+xstreaming-base/
+gitleaks.zip
+tools/gitleaks/
+
+# ---- 设计稿会话（brainstorm 可视化伴侣）----
+.superpowers/

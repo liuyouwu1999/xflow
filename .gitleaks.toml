@@ -1,0 +1,19 @@
+# gitleaks 配置：默认规则全开；只对“明确的假 fixture”做最小豁免。
+# 禁止整目录豁免（docs/app/engine 都不放），否则会掩盖真实泄漏。
+title = "xstreaming-enhance-v2"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "只为扫描器自测和测试夹具里的假值开口子"
+paths = [
+  # 红线扫描器自己的自测里种的是假 config.json / 假 token
+  '''tools/check_forbidden\.py''',
+  # 更新器测试里会用假 token / 假哈希；只豁免这些测试文件
+  '''app/update_.*_test\.ts''',
+]
+regexes = [
+  # 测试夹具统一用这个前缀，出现即假值
+  '''xs-fake-[A-Za-z0-9_-]+''',
+]

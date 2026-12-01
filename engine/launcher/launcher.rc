@@ -1,0 +1,2 @@
+// Launcher resources. Resource ID 1 = first icon, which shortcuts use with ",0".
+1 ICON "app.ico"
