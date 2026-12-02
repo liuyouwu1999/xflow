@@ -130,9 +130,7 @@ def app_runtime_files() -> List[Path]:
 
 
 def stage_standard(version: str, engine: Path, launcher: Path, node_exe: Path,
-                   node_license: Path, stage: Path,
-                   ai_plan: Optional[Path] = None,
-                   ai_onnx: Optional[Path] = None) -> None:
+                   node_license: Path, stage: Path) -> None:
     if stage.exists():
         shutil.rmtree(stage)
     stage.mkdir(parents=True)
@@ -146,26 +144,11 @@ def stage_standard(version: str, engine: Path, launcher: Path, node_exe: Path,
     copy_file(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")
     write_text_lf(stage / "VERSION.txt", version + "\n")
 
-    # AI 插帧随包发布（自 v1.0.0.1 起）：worker + 按目标 GPU 编译的 plan + ONNX（换卡
-    # 用户用 ai/rebuild_plan.py 重编）。plan 只在编译它的同代 GPU 上可用；其他 GPU
-    # 反序列化失败 → 引擎自动回退着色器插帧。
-    if ai_plan is not None or ai_onnx is not None:
-        if ai_plan is None or ai_onnx is None:
-            fail("--ai-plan 与 --ai-onnx 必须成对给（四件套完整性校验要求两者都在）")
-        # 引擎硬编码 plan 文件名、rebuild_plan.py 默认吃 onnx 文件名——名字必须与
-        # engine_app.h / rebuild_plan.py 同步改，打包期就拦住改名只改一边的情况。
-        if ai_plan.name != "rife_v46_fp16_ai.plan":
-            fail(f"plan 文件名必须是 rife_v46_fp16_ai.plan（引擎硬编码），得到: {ai_plan.name}")
-        if ai_onnx.name != "rife_v46.onnx":
-            fail(f"onnx 文件名必须是 rife_v46.onnx（rebuild_plan.py 默认输入），得到: {ai_onnx.name}")
-        if not ai_plan.is_file():
-            fail(f"AI 模型 plan 不存在: {ai_plan}")
-        copy_file(AI_WORKER_SRC, stage / "ai" / "worker" / "trt_worker.py")
-        copy_file(ai_plan, stage / "ai" / "model" / ai_plan.name)
-        if not ai_onnx.is_file():
-            fail(f"AI 模型 onnx 不存在: {ai_onnx}")
-        copy_file(ai_onnx, stage / "ai" / "model" / ai_onnx.name)
-        copy_file(AI_REBUILD_SRC, stage / "ai" / "rebuild_plan.py")
+    # AI 插帧（自 v1.0.0.1 起）：只随包发两个小脚本（worker + 换卡重编），模型不进包——
+    # ONNX 作为 release 单独附件下载，plan 由用户按自己 GPU 编译（ai/rebuild_plan.py）。
+    # 引擎在 aiInterp 开启且 ai/worker/trt_worker.py 或 plan 缺失时自动回退，不影响其他功能。
+    copy_file(AI_WORKER_SRC, stage / "ai" / "worker" / "trt_worker.py")
+    copy_file(AI_REBUILD_SRC, stage / "ai" / "rebuild_plan.py")
 
     # README 里的界面截图是本地相对路径；随包带上，离线也能看。
     assets_dir = ROOT / "docs" / "assets"
@@ -284,9 +267,6 @@ def _bad_name(name: str) -> Optional[str]:
     base = low.rsplit("/", 1)[-1]
     if base in FORBIDDEN_BASENAMES or base.startswith("config.json."):
         return "config.json"
-    # AI 模型是唯一获准入包的模型文件（自 v1.0.0.1 起随包发布）；其余目录仍禁 *.plan/*.onnx
-    if low.startswith("ai/model/") and (base.endswith(".plan") or base.endswith(".onnx")):
-        return None
     for pat in FORBIDDEN_GLOBS:
         if fnmatch.fnmatch(base, pat):
             return pat
@@ -310,18 +290,16 @@ def verify_zip(path: Path, version: str, full: bool) -> None:
         missing = sorted(STANDARD_REQUIRED - seen)
         if missing:
             fail(f"{path.name}: 缺少 {missing}")
-        # AI 随包（自 v1.0.0.1 起）：允许不带（本机构建时没给 --ai-plan），
-        # 但带了就必须完整——worker + plan + onnx + 重编脚本缺一不可（半套 AI 不如没有）。
+        # AI 随包（自 v1.0.0.1 起）：只有两个小脚本；模型（plan/onnx）一律不进包，
+        # ONNX 走 release 单独附件，plan 由用户按自己 GPU 编译
         ai_entries = [n for n in seen if n.startswith("ai/")]
         if ai_entries:
             required_ai = ["ai/worker/trt_worker.py", "ai/rebuild_plan.py"]
             for req in required_ai:
                 if req not in seen:
                     fail(f"{path.name}: ai/ 存在但缺少 {req}")
-            if not any(n.startswith("ai/model/") and n.endswith(".plan") for n in ai_entries):
-                fail(f"{path.name}: ai/ 存在但缺少 ai/model/*.plan")
-            if not any(n.startswith("ai/model/") and n.endswith(".onnx") for n in ai_entries):
-                fail(f"{path.name}: ai/ 存在但缺少 ai/model/*.onnx（换卡用户重编用）")
+            if any(n.startswith("ai/model/") for n in ai_entries):
+                fail(f"{path.name}: ai/model/ 不应存在（模型不随包，ONNX 走 release 附件）")
         if full:
             if "XStreaming/XStreaming.exe" not in seen:
                 fail(f"{path.name}: 完整包缺少 XStreaming/XStreaming.exe")
@@ -386,8 +364,6 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--launcher")
     ap.add_argument("--node-exe")
     ap.add_argument("--node-license")
-    ap.add_argument("--ai-plan", help="AI 插帧模型 plan（随包打进 ai/model/；不给则包内无 AI）")
-    ap.add_argument("--ai-onnx", help="AI 插帧 ONNX（随包带上，换卡用户用 ai/rebuild_plan.py 重编）")
     ap.add_argument("--xstreaming-zip")
     ap.add_argument("--out", default="dist")
     ap.add_argument("--notes")
@@ -422,9 +398,7 @@ def main() -> int:
         tmp = Path(td)
         standard_stage = tmp / "standard"
         stage_standard(args.version, Path(args.engine), Path(args.launcher),
-                       Path(args.node_exe), Path(args.node_license), standard_stage,
-                       ai_plan=Path(args.ai_plan) if args.ai_plan else None,
-                       ai_onnx=Path(args.ai_onnx) if args.ai_onnx else None)
+                       Path(args.node_exe), Path(args.node_license), standard_stage)
         write_zip(standard_stage, standard_zip)
         zips = [standard_zip]
 

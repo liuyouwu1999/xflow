@@ -20,8 +20,21 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
+README_ZH = ROOT / "README.zh-CN.md"
 
+# README.md = 英文（默认门面）；README.zh-CN.md = 中文。两份都要存在、板块都要齐。
 REQUIRED_SECTIONS = [
+    "Download & Install",
+    "Features",
+    "UI Preview",
+    "Build from Source",
+    "Contributing",
+    "Red lines",
+    "Third-party components",
+    "License",
+]
+
+REQUIRED_SECTIONS_ZH = [
     "下载安装",
     "功能",
     "界面预览",
@@ -117,9 +130,9 @@ def self_test() -> int:
         "[![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)\n"
         "![Windows](https://img.shields.io/badge/Windows-10%202004%2B-blue)\n"
         "![build](https://github.com/x/y/actions/workflows/build.yml/badge.svg)\n\n"
-        "## 下载安装\n\n`xflow-<v>-win-x64.zip` `SHA256SUMS` Windows 10 2004\n\n"
-        "## 功能\n\n## 界面预览\n\n## 从源码构建\n\n## 参与贡献\n\n## 红线\n\n"
-        "## 第三方组件\n\n[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)\n\n## 许可证\n"
+        "## Download & Install\n\n`xflow-<v>-win-x64.zip` `SHA256SUMS` Windows 10 2004\n\n"
+        "## Features\n\n## UI Preview\n\n## Build from Source\n\n## Contributing\n\n## Red lines\n\n"
+        "## Third-party components\n\n[THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES.md)\n\n## License\n"
     )
     with tempfile.TemporaryDirectory(prefix="xs-readme-") as td:
         p = Path(td) / "README.md"
@@ -147,12 +160,36 @@ def main() -> int:
     if args.self_test:
         return self_test()
     errs = check(Path(args.path))
+    failed = False
     if errs:
         print("README 检查失败：", file=sys.stderr)
         for e in errs:
             print(f"  {e}", file=sys.stderr)
+        failed = True
+    else:
+        print("README.md 检查通过")
+    zh = check(README_ZH)
+    if zh:
+        # 中文版的板块期望按中文口径再校一遍
+        text = README_ZH.read_text(encoding="utf-8") if README_ZH.is_file() else ""
+        zh_errs = ["README.zh-CN.md 缺失"] if not README_ZH.is_file() else []
+        headings = read_headings(text)
+        if headings != REQUIRED_SECTIONS_ZH:
+            zh_errs.append(f"zh 板块顺序不对：实际 {headings}，期望 {REQUIRED_SECTIONS_ZH}")
+        for kind, target in local_targets(text):
+            if kind == "image" and not (ROOT / target).is_file():
+                zh_errs.append(f"zh 图片不存在: {target}")
+            elif kind == "link" and target != "README.md" and not (ROOT / target).exists():
+                zh_errs.append(f"zh 本地链接不存在: {target}")
+        if zh_errs:
+            failed = True
+            print("README.zh-CN.md 检查失败：", file=sys.stderr)
+            for e in zh_errs:
+                print(f"  {e}", file=sys.stderr)
+        else:
+            print("README.zh-CN.md 检查通过")
+    if failed:
         return 1
-    print("README 检查通过")
     return 0
 
 

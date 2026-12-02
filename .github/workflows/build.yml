@@ -144,27 +144,6 @@ jobs:
           $h = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
           if ($h -ne $spec.sha256) { throw "XStreaming 基座哈希不符: $h" }
 
-      - name: 下载 AI 插帧模型（发布包随带；资产在本仓 ai-model release）
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path 'ai-tmp' | Out-Null
-          # 本仓自己的 ai-model release（plan 按目标 GPU 编译，随包发布）
-          gh release download ai-model -R "$env:GITHUB_REPOSITORY" `
-            -p 'rife_v46*' -D 'ai-tmp' --clobber
-          if ($LASTEXITCODE -ne 0) {
-            throw "AI 模型资产下载失败：本仓需有 ai-model release 且含 rife_v46_fp16_ai.plan" +
-                  " 与 rife_v46.onnx（tools/fetch_ai_runtime.py 本机生成后 gh release upload 上传）"
-          }
-          # plan 是按 GPU 编译的 TRT 引擎，体积 200MB 量级；过小说明资产传残了
-          $plan = Get-Item 'ai-tmp/rife_v46_fp16_ai.plan'
-          if ($plan.Length -lt 100MB) { throw "plan 资产过小（$($plan.Length) 字节）" }
-          $onnx = Get-Item 'ai-tmp/rife_v46.onnx'
-          if ($onnx.Length -lt 10MB) { throw "onnx 资产过小（$($onnx.Length) 字节）" }
-          Write-Host "AI 模型就绪：plan $($plan.Length) 字节 / onnx $($onnx.Length) 字节"
-
       - name: 组装标准包 + 完整包 + sums + body
         shell: pwsh
         run: |
@@ -175,8 +154,6 @@ jobs:
             --node-exe runtime-tmp/node.exe `
             --node-license runtime-tmp/LICENSE.node.txt `
             --xstreaming-zip "xstreaming-base/$(Get-Content tools/xstreaming_base.json -Raw | ConvertFrom-Json | ForEach-Object { $_.asset })" `
-            --ai-plan "ai-tmp/rife_v46_fp16_ai.plan" `
-            --ai-onnx "ai-tmp/rife_v46.onnx" `
             --out dist --require-notes
 
       - name: 发布包自校验
@@ -293,7 +270,23 @@ jobs:
             throw "发版说明含旧品牌变体，禁止发版"
           }
 
-      - name: 创建 Release（4 个附件，body 带 sha256 围栏）
+      - name: 下载 AI 模型 ONNX（release 单独附件；源 = 本仓 ai-model release）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release download ai-model -R "$env:GITHUB_REPOSITORY" `
+            -p 'rife_v46.onnx' -D 'dist' --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "onnx 下载失败：本仓需有 ai-model release 且含 rife_v46.onnx" +
+                  "（tools/export_rife_onnx.py 生成后 gh release upload 上传）"
+          }
+          $f = Get-Item 'dist/rife_v46.onnx'
+          if ($f.Length -lt 10MB) { throw "onnx 资产过小（$($f.Length) 字节）" }
+          Write-Host "onnx 就绪：$($f.Length) 字节"
+
+      - name: 创建 Release（5 个附件，body 带 sha256 围栏）
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -306,6 +299,7 @@ jobs:
             --notes-file "dist/release-body.md" `
             "dist/xflow-$v-win-x64.zip" `
             "dist/xflow-$v-win-x64-full.zip" `
+            "dist/rife_v46.onnx" `
             "dist/SHA256SUMS-$v.txt" `
             "dist/SHA256SUMS.txt"
           if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }
