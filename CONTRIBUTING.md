@@ -31,7 +31,7 @@
 
 ## 发布工程
 
-- 版本单一来源：tag `v<版本>`（当前 `v1.0.0.0`）；CI 注入 `-DXS_VERSION`，本地默认值不变。
+- 版本单一来源：tag `v<版本>`（当前 `v1.0.0.1`）；CI 注入 `-DXS_VERSION`，本地默认值不变。
 - 两个包：`xflow-<版本>-win-x64.zip`（只含增强层）与 `...-win-x64-full.zip`（内置 XStreaming 官方便携包）。完整包只用于首次安装；自动更新只下载标准包。
 - 上游基座钉在 `tools/xstreaming_base.json`（版本/URL/SHA-256），Node 运行时钉在 `tools/node_runtime.json`；两者都只进 Release 产物，不入库。
 - 本地打包：`python tools/package_release.py --version <版本> --engine <exe> --node-exe <node.exe> --node-license <LICENSE> --xstreaming-zip <官方 zip> --out dist --require-notes`。

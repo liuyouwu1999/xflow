@@ -350,10 +350,19 @@ try {
   assert.equal(await ev<boolean>(`document.getElementById('xse-sw-vsync').classList.contains('on')`), false);
   await ev(`window.__xsSetConfig(${JSON.stringify({ allowTearing: false })})`);
   assert.equal(await ev<boolean>(`document.getElementById('xse-sw-vsync').classList.contains('on')`), true, '引擎回灌 allowTearing=false → 开关亮');
+  // 原画/增强整幅切换（2026-12-02 取代分屏对比）：增强态 → "切回原画"；原画态 → "打开增强"
+  assert.equal(await ev<string>(`document.getElementById('xse-compare').textContent`), '切回原画', '默认增强态的按钮文案');
   await click('xse-compare');
-  assert.deepEqual(await last('splitCompare'), { splitCompare: 0.5 }, '对比原画 = 左半边原画');
+  assert.deepEqual(await last('enhance'), { enhance: false }, '切回原画 = enhance=false');
+  assert.equal(await ev<string>(`document.getElementById('xse-compare').textContent`), '打开增强', '原画态的按钮文案');
+  assert.equal(await ev<boolean>(`document.getElementById('xse-compare').classList.contains('on')`), true, '原画生效中高亮');
   await click('xse-compare');
-  assert.deepEqual(await last('splitCompare'), { splitCompare: 0 });
+  assert.deepEqual(await last('enhance'), { enhance: true }, '打开增强 = enhance=true');
+  assert.equal(await ev<string>(`document.getElementById('xse-compare').textContent`), '切回原画');
+  await ev(`window.__xsSetConfig(${JSON.stringify({ enhance: false })})`);
+  assert.equal(await ev<string>(`document.getElementById('xse-compare').textContent`), '打开增强', '回灌 enhance=false → 原画态文案');
+  await click('xse-compare');
+  assert.deepEqual(await last('enhance'), { enhance: true }, '原画态再点 = 回增强');
   console.log('pass toggles / segments / compare');
 
   // 滑杆：指针拖动 → 拖动中就上报，松手再报一次终值

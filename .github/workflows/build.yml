@@ -144,6 +144,27 @@ jobs:
           $h = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
           if ($h -ne $spec.sha256) { throw "XStreaming 基座哈希不符: $h" }
 
+      - name: 下载 AI 插帧模型（发布包随带；资产在本仓 ai-model release）
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path 'ai-tmp' | Out-Null
+          # 本仓自己的 ai-model release（plan 按目标 GPU 编译，随包发布）
+          gh release download ai-model -R "$env:GITHUB_REPOSITORY" `
+            -p 'rife_v46*' -D 'ai-tmp' --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "AI 模型资产下载失败：本仓需有 ai-model release 且含 rife_v46_fp16_ai.plan" +
+                  " 与 rife_v46.onnx（tools/fetch_ai_runtime.py 本机生成后 gh release upload 上传）"
+          }
+          # plan 是按 GPU 编译的 TRT 引擎，体积 200MB 量级；过小说明资产传残了
+          $plan = Get-Item 'ai-tmp/rife_v46_fp16_ai.plan'
+          if ($plan.Length -lt 100MB) { throw "plan 资产过小（$($plan.Length) 字节）" }
+          $onnx = Get-Item 'ai-tmp/rife_v46.onnx'
+          if ($onnx.Length -lt 10MB) { throw "onnx 资产过小（$($onnx.Length) 字节）" }
+          Write-Host "AI 模型就绪：plan $($plan.Length) 字节 / onnx $($onnx.Length) 字节"
+
       - name: 组装标准包 + 完整包 + sums + body
         shell: pwsh
         run: |
@@ -154,6 +175,8 @@ jobs:
             --node-exe runtime-tmp/node.exe `
             --node-license runtime-tmp/LICENSE.node.txt `
             --xstreaming-zip "xstreaming-base/$(Get-Content tools/xstreaming_base.json -Raw | ConvertFrom-Json | ForEach-Object { $_.asset })" `
+            --ai-plan "ai-tmp/rife_v46_fp16_ai.plan" `
+            --ai-onnx "ai-tmp/rife_v46.onnx" `
             --out dist --require-notes
 
       - name: 发布包自校验
@@ -243,14 +266,20 @@ jobs:
           if ($ref -notmatch '^v(.+)$') { throw "不是 v 开头的 tag: $ref" }
           "version=$($Matches[1])" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-      - name: 前置查重（Release 不能已存在，API 计数）
+      - name: 前置查重（同 tag 的 Release 不能已存在）
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $count = gh api "repos/$env:GITHUB_REPOSITORY/releases" --jq 'length'
-          Write-Host "现有 Release 数量（含草稿）: $count"
-          if ([int]$count -gt 0) { throw "Release 已存在，禁止重复发版" }
+          $tag = "${{ github.ref_name }}"
+          # 只挡同版本重复发版；其他 release（历史版本、ai-model 资产载体）不碍事。
+          # 注意 pwsh：>/dev/null 会被解析成写"根盘 dev 目录下的 null 文件"，必须用 2>$null
+          gh release view "$tag" --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "Release $tag 已存在，禁止重复发版" }
+          Write-Host "查重通过：$tag 不存在"
+          # GH Actions 的 pwsh 脚本结尾隐式 exit $LASTEXITCODE——gh 对"不存在"返回 1，
+          # 不显式归零会把整步拖失败
+          exit 0
 
       - name: 独立终审门（发版说明必须含精确 GO 标记）
         shell: pwsh

@@ -161,6 +161,11 @@ def main() -> int:
             raise SystemExit("替换后缺少引擎 xstreaming-engine.exe")
         if not (install / "XStreaming" / "keep.txt").is_file():
             raise SystemExit("替换丢了 XStreaming/")
+        # 随包 AI（2026-12-02）：zip 带 ai/ 时替换后必须原样在（防 $known 再漏 'ai'）
+        with zipfile.ZipFile(zp) as zf:
+            ai_entries = [n for n in zf.namelist() if n.startswith("ai/") and not n.endswith("/")]
+        if ai_entries and not (install / "ai" / "worker" / "trt_worker.py").is_file():
+            raise SystemExit("替换丢了 ai/（随包 AI 三件套）")
         st = json.loads((base / "update-state.json").read_text(encoding="utf-8-sig"))
         if st.get("pending") is not None or st.get("download") is not None:
             raise SystemExit("成功后 pending/download 未清")

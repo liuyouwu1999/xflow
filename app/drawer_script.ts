@@ -33,7 +33,7 @@ import {
 } from './ui_logic.ts';
 
 /** 界面版本：改了界面就必须改它，否则已打开的页面不会换新。 */
-export const UI_VERSION = '2026-12-01.1';
+export const UI_VERSION = '2026-12-02.1';
 
 export interface DrawerOptions {
   audioDelayMaxMs?: number; // 默认 250
@@ -63,7 +63,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   var CSS = ${JSON.stringify(CSS)};
   var MENU_HTML = ${JSON.stringify(menuHtml())};
   var MON_HTML = ${JSON.stringify(monHtml())};
-  var DEFAULTS = { interp: true, sharpen: true, sharpenStrength: 0.5, dedupSensitivity: 5,
+  var DEFAULTS = { interp: true, enhance: true, sharpen: true, sharpenStrength: 0.5, dedupSensitivity: 5,
                    uiProtection: 0.75, splitCompare: 0, interpMultiplier: 0, vsrScale: 100, audioDelayMs: 0, vsync: true,
                    aiInterp: true, toneLevel: 0, hdrOutput: false };
   var streamClass = 'xse-stream';
@@ -394,21 +394,22 @@ export function drawerScript(opts: DrawerOptions = {}): string {
     renderMonitor();
     send({ _uiPref: { detail: view.detail } });
   });
+  // 原画/增强整幅切换（2026-12-02 取代分屏对比）：原画 = 锐化/清晰度重建/影调旁路，插帧不受影响
   E['compare'].addEventListener('click', function () {
-    state.splitCompare = state.splitCompare > 0 ? 0 : 0.5;
-    send({ splitCompare: state.splitCompare });
+    state.enhance = !state.enhance;
+    send({ enhance: state.enhance });
     renderMenu();
   });
   E['rec'].addEventListener('click', recToggle);
   E['fs'].addEventListener('click', fullscreenToggle);
   E['reset'].addEventListener('click', function () {
     var d = JSON.parse(JSON.stringify(DEFAULTS));
-    state.interp = d.interp; state.sharpen = d.sharpen;
+    state.interp = d.interp; state.enhance = d.enhance; state.sharpen = d.sharpen;
     state.sharpenStrength = d.sharpenStrength; state.dedupSensitivity = d.dedupSensitivity;
     state.uiProtection = d.uiProtection; state.splitCompare = d.splitCompare;
     state.interpMultiplier = d.interpMultiplier; state.vsrScale = d.vsrScale; state.vsync = d.vsync;
     audioSet(0);
-    send({ interp: d.interp, sharpen: d.sharpen, sharpenStrength: d.sharpenStrength,
+    send({ interp: d.interp, enhance: d.enhance, sharpen: d.sharpen, sharpenStrength: d.sharpenStrength,
            dedupSensitivity: d.dedupSensitivity, uiProtection: d.uiProtection, splitCompare: d.splitCompare,
            interpMultiplier: d.interpMultiplier, vsrScale: d.vsrScale, allowTearing: !d.vsync, _audioDelayMs: 0 });
     renderMenu(); renderStatus();
@@ -505,7 +506,9 @@ export function drawerScript(opts: DrawerOptions = {}): string {
     segMark(E['seg-tone'], function (t, i) { return i === levelIndex(TONE_LEVELS, state.toneLevel, 'level'); });
     segMark(E['seg-buffer'], function (t) { return t.getAttribute('data-n') === link.mode; });
     E['sl-sharp']._paint(); E['sl-uiprot']._paint(); E['sl-audio']._paint();
-    E['compare'].classList.toggle('on', state.splitCompare > 0);
+    // 原画/增强：label = 现在能切去的状态的反义动作；高亮"原画生效中"（临时观察态）
+    E['compare'].textContent = state.enhance ? '切回原画' : '打开增强';
+    E['compare'].classList.toggle('on', !state.enhance);
     markToggle(E['sw-avunbind'], link.avUnbind);
     markToggle(E['sw-turbo'], link.turboGamepad);
     var armed = link.armed;
@@ -737,7 +740,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
 
   // ---- Host 回灌 ----
   window.__xsSetConfig = function (cfg) {
-    var keys = ['interp', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
+    var keys = ['interp', 'enhance', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
                 'splitCompare', 'interpMultiplier', 'vsrScale', 'recordFrames', 'aiInterp', 'toneLevel',
                 'hdrOutput'];
     for (var i = 0; i < keys.length; ++i) if (keys[i] in cfg) state[keys[i]] = cfg[keys[i]];
@@ -897,7 +900,7 @@ function menuHtml(): string {
     <span class="lb">音画同步</span><div class="sl" id="xse-sl-audio" role="slider" tabindex="0" aria-label="音画同步"><b></b><i></i></div><span class="val" id="xse-v-audio">0 毫秒</span></div>
 </div>
 <div class="foot">
-  <span class="btn" id="xse-compare" role="button" tabindex="0" data-hint="打开后左半边显示原始画面，方便对比效果。">对比原画</span>
+  <span class="btn" id="xse-compare" role="button" tabindex="0" data-hint="整幅画面在增强和原画之间切换。原画 = 锐化、清晰度重建、影调全部旁路（看串流的原始画面）；插帧开着就照常生效。">切回原画</span>
   <span class="btn" id="xse-rec" role="button" tabindex="0" data-hint="录制成视频文件，再点一次结束并保存。快捷键 F9。"><i class="rdot"></i><span class="rt">录制</span></span>
   <span class="btn" id="xse-fs" role="button" tabindex="0" data-hint="切换全屏。快捷键 F11。">全屏</span>
   <span class="btn" id="xse-reset" role="button" tabindex="0" data-hint="把上面所有设置恢复成默认值。">恢复默认</span>

@@ -6,8 +6,8 @@
   ai/trt/nvinfer_11.dll + cudart64_12.dll      —— 运行库（引擎动态加载）
   ai/trt/cuda_shim/cuda_runtime_api.h          —— TRT 头的最小 shim（只有两个不透明类型）
   ai/trt/include/NvInfer*.h                    —— 构建期头文件（版本必须与 DLL 匹配）
-  ai/model/rife_v425lite.onnx                  —— 模型（MIT，Practical-RIFE）
-  ai/model/rife_v425lite_fp16_ai.plan          —— 按本机 GPU 生成的推理引擎（一次性 35s~2min）
+  ai/model/rife_v46.onnx                       —— 模型（MIT，Practical-RIFE v4.6，export_rife_onnx.py 产出）
+  ai/model/rife_v46_fp16_ai.plan               —— 按本机 GPU 生成的推理引擎（一次性 35s~2min）
 
 用法：python tools/fetch_ai_runtime.py [--onnx 路径] [--aiW 960] [--aiH 512]
   --plan-only 只重新生成 plan；--dll-only 只准备运行库与头文件。
@@ -15,6 +15,9 @@
   nvidia-cuda-nvrtc（pypi.nvidia.com 公开可下）；plan 生成还需要 cupy。
 真实 CUDA 头不需要：TRT 头只引用两个不透明类型（cudaStream_t/cudaEvent_t，
 见 cuda_shim），CUDA API 全部经 cuda_abi.h 手写声明动态解析（CI 无 CUDA 也能编译）。
+
+模型（2026-12-02 起）：v4.25-lite → v4.6。官方只发 PyTorch 权重，ONNX 由
+tools/export_rife_onnx.py 一次性导出（torch/onnx 仅模型准备期需要）。
 """
 from __future__ import annotations
 
@@ -188,7 +191,7 @@ print("plan saved", sys.getsizeof(bytes(ser)), "bytes")
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--onnx", default=str(MODEL_DIR / "rife_v425lite.onnx"))
+    ap.add_argument("--onnx", default=str(MODEL_DIR / "rife_v46.onnx"))
     ap.add_argument("--aiW", type=int, default=960)
     ap.add_argument("--aiH", type=int, default=512)
     ap.add_argument("--plan-only", action="store_true")
@@ -203,8 +206,8 @@ def main() -> int:
     if not args.dll_only:
         if not onnx.is_file():
             print(f"[error] 模型不存在：{onnx}\n"
-                  "  下载（MIT, Practical-RIFE）：hf-mirror.com 或 huggingface.co "
-                  "Practical-RIFE/rife-v4.25-lite.onnx")
+                  "  先用 tools/export_rife_onnx.py 导出（下载官方 v4.6 权重并转 ONNX，"
+                  "torch/onnx 仅这一步需要）")
             return 1
         if not build_plan(onnx, args.aiW, args.aiH):
             return 1

@@ -474,10 +474,13 @@ public:
     bool tick(const xs::protocol::Config& cfg)
     {
         if (!ring_) return false;
-        sharpenOn_ = cfg.sharpen; // E3：锐化随配置逐拍生效（插值+直通两路共用）
+        // 原画模式（cfg.enhance=false）：锐化/影调/清晰度重建整体旁路——采集帧（或合成帧）原样上屏。
+        // 只动局部生效值，不动配置本身；插帧（着色器拍与 AI 拍）不受影响。HDR 输出独立于此开关。
+        const bool enhanceOn = cfg.enhance;
+        sharpenOn_ = enhanceOn && cfg.sharpen; // E3：锐化随配置逐拍生效（插值+直通两路共用）
         sharpenStops_ = float(cfg.sharpenStrength);
         rcas_.setLumaOnly(cfg.sharpenLumaOnly);
-        toneLevel_ = int(cfg.toneLevel); // E6 影调档位（0=关）
+        toneLevel_ = enhanceOn ? int(cfg.toneLevel) : 0; // E6 影调档位（0=关）
         {
             const bool wantHdr = cfg.hdrOutput && hdrDesktopOn_; // 显示器不在 HDR 模式 = 不可用
             if (wantHdr != hdrActive_) {
@@ -490,8 +493,8 @@ public:
         rcasGpuUs_.store(int64_t(rcas_.pollGpuMs() * 1000.0), std::memory_order_relaxed);
 
         std::shared_ptr<const xs::capture::RingSpec> spec = ring_->specSnapshot();
-        // VSR 重建实验（E5）：scale<100 时渲染链路走 降采样→EASU→原尺寸
-        vsrScale_ = int(cfg.vsrScale);
+        // VSR 重建实验（E5）：scale<100 时渲染链路走 降采样→EASU→原尺寸（原画模式强制关）
+        vsrScale_ = enhanceOn ? int(cfg.vsrScale) : 100;
         // 分屏对比：左带宽度（renderInterp 在 Present 前拷原画 B；0=关）
         splitW_ = cfg.splitCompare > 0.001
                     ? std::min(int(spec->width), int(double(spec->width) * cfg.splitCompare))

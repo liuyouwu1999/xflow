@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
-const DEFAULT_VERSION = '1.0.0.0';
+const DEFAULT_VERSION = '1.0.0.1';
 
 export function readLocalVersion(): string {
   const env = (process.env.XS_VERSION ?? '').trim();

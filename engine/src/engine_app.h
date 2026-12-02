@@ -1271,7 +1271,7 @@ private:
         const size_t slash = dir.find_last_of(L"\\/");
         if (slash != std::wstring::npos) dir.resize(slash);
         aiScriptPath_ = dir + L"\\ai\\worker\\trt_worker.py";
-        aiPlanPath_ = dir + L"\\ai\\model\\rife_v425lite_fp16_ai.plan";
+        aiPlanPath_ = dir + L"\\ai\\model\\rife_v46_fp16_ai.plan";
         if (GetFileAttributesW(aiScriptPath_.c_str()) == INVALID_FILE_ATTRIBUTES)
             logLine("ai: worker 脚本缺失 %ls（构建链未拷贝？）", aiScriptPath_.c_str());
         else if (GetFileAttributesW(aiPlanPath_.c_str()) == INVALID_FILE_ATTRIBUTES)

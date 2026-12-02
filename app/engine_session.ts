@@ -50,13 +50,13 @@ export interface EngineSessionOptions {
 
 // 引擎配置里会随面板操作变化的标量键（excludeRects 镂空不算：它变了不用回灌面板）
 const ENGINE_SCALARS = [
-  'enabled', 'paused', 'interp', 'sharpen', 'sharpenStrength', 'sharpenLumaOnly', 'allowTearing',
+  'enabled', 'paused', 'interp', 'enhance', 'sharpen', 'sharpenStrength', 'sharpenLumaOnly', 'allowTearing',
   'dedupSensitivity', 'uiProtection', 'splitCompare', 'interpMultiplier', 'vsrScale', 'aiInterp',
   'toneLevel', 'hdrOutput', 'recordFrames', 'recordPath', 'frameLog', 'gpuTiming',
 ] as const;
 // 随改动落 localStorage 的引擎键
 const PREF_ENGINE_KEYS = [
-  'interp', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
+  'interp', 'enhance', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
   'splitCompare', 'interpMultiplier', 'vsrScale', 'allowTearing', 'aiInterp', 'toneLevel',
   'hdrOutput',
 ] as const;
@@ -181,6 +181,7 @@ export class EngineSession {
         ?.evaluate(
           `window.__xsSetConfig && window.__xsSetConfig(${JSON.stringify({
             interp: this.config.interp,
+            enhance: this.config.enhance,
             sharpen: this.config.sharpen,
             sharpenStrength: this.config.sharpenStrength,
             dedupSensitivity: this.config.dedupSensitivity,
@@ -594,12 +595,13 @@ export class EngineSession {
       return; // 偏好读取失败不阻断 attach
     }
     const eng: Partial<EngineConfig> = {};
-    for (const k of ['interp', 'sharpen'] as const)
+    for (const k of ['interp', 'enhance', 'sharpen'] as const)
       if (typeof p[k] === 'boolean') eng[k] = p[k] as boolean;
     if (typeof p.sharpenStrength === 'number') eng.sharpenStrength = p.sharpenStrength;
     if (typeof p.dedupSensitivity === 'number') eng.dedupSensitivity = p.dedupSensitivity;
     if (typeof p.uiProtection === 'number') eng.uiProtection = p.uiProtection;
-    if (typeof p.splitCompare === 'number') eng.splitCompare = p.splitCompare;
+    // splitCompare 不再从偏好读（2026-12-02 分屏对比退出界面）：老用户残留的 0.5
+    // 不能再下发引擎——config 默认 0，下一次保存偏好会把它覆盖愈合。
     if (typeof p.interpMultiplier === 'number') eng.interpMultiplier = p.interpMultiplier;
     if (typeof p.vsrScale === 'number') eng.vsrScale = p.vsrScale;
     if (typeof p.aiInterp === 'boolean') eng.aiInterp = p.aiInterp; // AI 插帧（R2 实验）
@@ -616,6 +618,7 @@ export class EngineSession {
       .evaluate(
         `window.__xsSetConfig && window.__xsSetConfig(${JSON.stringify({
           interp: this.config.interp,
+          enhance: this.config.enhance,
           sharpen: this.config.sharpen,
           sharpenStrength: this.config.sharpenStrength,
           dedupSensitivity: this.config.dedupSensitivity,

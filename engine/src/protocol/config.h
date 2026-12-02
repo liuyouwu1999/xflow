@@ -24,6 +24,7 @@ struct Config {
     bool enabled = true;          // false = 让路：隐藏覆盖层、停采集（§6.9）
     bool paused = false;          // 暂停：停处理与呈现，采集保持热路径
     bool interp = true;
+    bool enhance = true;          // false = 原画模式：呈现旁路锐化/VSR/影调（采集帧原样上屏）；插帧不受影响
     bool sharpen = true;
     double sharpenStrength = 0.5; // 0..2
     bool sharpenLumaOnly = true;  // 锐化只作用于亮度（4:2:0 彩色边缘不出红绿振铃）
@@ -75,6 +76,8 @@ inline Config mergeConfig(const Config& base, const json::Value& msg)
     if (v && v->isBool()) out.paused = v->b;
     v = msg.find("interp");
     if (v && v->isBool()) out.interp = v->b;
+    v = msg.find("enhance");
+    if (v && v->isBool()) out.enhance = v->b;
     v = msg.find("sharpen");
     if (v && v->isBool()) out.sharpen = v->b;
     v = msg.find("sharpenStrength");

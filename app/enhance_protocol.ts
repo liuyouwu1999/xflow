@@ -17,6 +17,7 @@ export interface EngineConfig {
   enabled: boolean;
   paused: boolean;
   interp: boolean;
+  enhance: boolean; // false = 原画模式：锐化/VSR/影调旁路，插帧不受影响（2026-12-02）
   sharpen: boolean;
   sharpenStrength: number; // 0..2
   sharpenLumaOnly: boolean; // 锐化只作用于亮度（默认 true）
@@ -41,6 +42,7 @@ export const DEFAULT_CONFIG: EngineConfig = {
   enabled: true,
   paused: false,
   interp: true,
+  enhance: true,
   sharpen: true,
   sharpenStrength: 0.5,
   sharpenLumaOnly: true,
@@ -71,6 +73,7 @@ export function mergeConfig(base: EngineConfig, patch: Partial<EngineConfig>): E
   if (typeof patch.enabled === 'boolean') out.enabled = patch.enabled;
   if (typeof patch.paused === 'boolean') out.paused = patch.paused;
   if (typeof patch.interp === 'boolean') out.interp = patch.interp;
+  if (typeof patch.enhance === 'boolean') out.enhance = patch.enhance;
   if (typeof patch.sharpen === 'boolean') out.sharpen = patch.sharpen;
   if (typeof patch.sharpenStrength === 'number' && Number.isFinite(patch.sharpenStrength)) {
     out.sharpenStrength = clamp(patch.sharpenStrength, 0, 2);

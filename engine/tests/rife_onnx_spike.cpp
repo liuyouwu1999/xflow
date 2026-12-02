@@ -4,12 +4,12 @@
 //   2) 输出对不对：A=pattern(x)、B=pattern(x-8px)、t=0.5 → 输出应等于 pattern(x-4px)；
 //      t=0.25 → pattern(x-2px)。逐像素算最大/平均差。
 // 运行时依赖（全部不入库）：build/local/ai/ort/runtimes/win-x64/native/onnxruntime.dll、
-// build/local/ai/model/rife_v425lite.onnx（MIT； Practical-RIFE）。
+// build/local/ai/model/rife_v46.onnx（MIT； Practical-RIFE）。
 // 头文件同样在构建期下载（-I 指向 ai/ort/build/native/include），仓库只保留本 .cpp。
 //
 // 用法：rife_onnx_spike.exe [ort目录] [模型路径]
 //   默认 ort目录 = <exe目录>/ai/ort/runtimes/win-x64/native
-//   默认模型    = <exe目录>/ai/model/rife_v425lite.onnx
+//   默认模型    = <exe目录>/ai/model/rife_v46.onnx
 #include <windows.h>
 
 #include <cmath>
@@ -76,7 +76,7 @@ int main(int argc, char** argv)
     std::string base = exePath;
     base = base.substr(0, base.find_last_of("\\/") + 1);
     const std::string ortDir = argc > 1 ? argv[1] : base + "ai\\ort\\runtimes\\win-x64\\native";
-    const std::string modelPathN = argc > 2 ? argv[2] : base + "ai\\model\\rife_v425lite.onnx";
+    const std::string modelPathN = argc > 2 ? argv[2] : base + "ai\\model\\rife_v46.onnx";
     wchar_t modelPath[MAX_PATH] = {};
     MultiByteToWideChar(CP_UTF8, 0, modelPathN.c_str(), -1, modelPath, MAX_PATH);
 

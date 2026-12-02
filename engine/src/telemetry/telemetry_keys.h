@@ -56,7 +56,7 @@ inline constexpr const char* kReadyFields[] = {
 
 // 附录 A.3 配置键（应用 → 引擎）
 inline constexpr const char* kConfigKeys[] = {
-    "enabled", "paused", "interp", "sharpen", "sharpenStrength", "sharpenLumaOnly",
+    "enabled", "paused", "interp", "enhance", "sharpen", "sharpenStrength", "sharpenLumaOnly",
     "allowTearing", "viewport", "excludeRects", "dedupSensitivity",
     "uiProtection", "splitCompare", "interpMultiplier", "vsrScale",
     "recordFrames", "recordPath", "frameLog",

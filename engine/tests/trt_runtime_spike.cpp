@@ -7,7 +7,7 @@
 //   6) D3D11 fence ↔ CUDA 外部信号量双向握手（采集/合成/AI 三方同步的关键）
 // 运行库依赖（全部不入库，tools/fetch_ai_runtime.py 准备）：
 //   <exe>/ai/trt/{nvinfer_11.dll, cudart64_12.dll, include/NvInfer*.h}
-//   <exe>/ai/model/rife_v425lite_fp16_ai.plan
+//   <exe>/ai/model/rife_v46_fp16_ai.plan
 // 用法：trt_runtime_spike.exe [trt目录] [plan路径]（默认 exe 同级 ai/ 布局）
 #include <windows.h>
 #include <d3d11.h>
@@ -74,7 +74,7 @@ int main(int argc, char** argv)
     std::string base = exePath;
     base = base.substr(0, base.find_last_of("\\/") + 1);
     const std::string trtDirN = argc > 1 ? argv[1] : base + "ai\\trt";
-    const std::string planPathN = argc > 2 ? argv[2] : base + "ai\\model\\rife_v425lite_fp16_ai.plan";
+    const std::string planPathN = argc > 2 ? argv[2] : base + "ai\\model\\rife_v46_fp16_ai.plan";
     const std::wstring trtDir(trtDirN.begin(), trtDirN.end());
 
     // ---- 1) cudart 动态加载（先于 nvinfer：TRT 运行时内部要找它）----

@@ -129,7 +129,7 @@ function Restore-Backup([string]$backupDir) {
   Log 'restoring backup'
   if (-not (Test-Path -LiteralPath $backupDir)) { Fail 'rollback: backup dir missing' }
   $known = @('xflow.exe', 'xstreaming-engine.exe', 'xflow.cmd', 'VERSION.txt', 'README.md', 'LICENSE',
-    'THIRD_PARTY_NOTICES.md', 'app', 'runtime', 'updater', 'docs')
+    'THIRD_PARTY_NOTICES.md', 'app', 'runtime', 'updater', 'docs', 'ai')
   foreach ($name in $known) {
     $p = Join-Path $installDir $name
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force }
@@ -239,7 +239,7 @@ try {
   $backupDir = Join-Path $backupRoot ($oldVersion + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
   New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
   $known = @('xflow.exe', 'xstreaming-engine.exe', 'xflow.cmd', 'VERSION.txt', 'README.md', 'LICENSE',
-    'THIRD_PARTY_NOTICES.md', 'app', 'runtime', 'updater', 'docs')
+    'THIRD_PARTY_NOTICES.md', 'app', 'runtime', 'updater', 'docs', 'ai')
   $items = @()
   foreach ($name in $known) {
     $p = Join-Path $installDir $name
