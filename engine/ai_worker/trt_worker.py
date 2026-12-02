@@ -3,7 +3,8 @@
 # 为什么是进程外（M2 定案，2026-11-29）：pip wheel 的 nvinfer_11.dll 与 OSS 头文件的
 # 虚表布局不一致（内部头有额外虚函数，NVIDIA 不随 wheel 发布头）——C++ 进程内直推
 # 实测崩溃（trt_runtime_spike.cpp 的调查记录）；python 绑定 wheel 自带匹配内部头，
-# 同机同 plan 实测 9.85ms/帧（960x512 fp16）。引擎经共享内存 + 事件握手喂帧对、
+# 同机同 plan 实测：v4.25-lite 9.85ms/帧（2026-11-29），升级 v4.6 后 4.93ms/帧
+# （2026-12-02，960x512 fp16）。引擎经共享内存 + 事件握手喂帧对、
 # 取结果；任何一步失败引擎自动回退现有着色器（不打扰用户）。
 #
 # 协议（与 engine/src/ai/ai_worker.h 逐字对齐）：
@@ -240,7 +241,7 @@ def run_selftest(plan, h, w):
         if mean_d > 0.01 or hot > 0.005:
             fails += 1
     log("TRT fp16: %.2f ms/帧 (%dx%d) —— 预算每对 21ms" % (ms, w, h))
-    if ms > 14.0:
+    if ms > 8.0:  # v4.6 实测 4.93；v4.25-lite 时代 9.85，退化到旧模型水平就报警
         fails += 1
     print("WORKER-SELFTEST " + ("FAIL" if fails else "PASS"))
     sys.exit(1 if fails else 0)
