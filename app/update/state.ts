@@ -1,5 +1,6 @@
-// 更新器持久化：settings.json（开关/同意/忽略/app 路径）与 update-state.json（下载/待装/恢复标记）。
-// 两个文件都在 %AppData%\xflow，绝不碰 %AppData%\xstreaming。
+// 更新器持久化：settings.json（开关/同意/忽略/app 路径）、update-state.json（下载/待装/恢复标记）
+// 与 cdp-port.json（启动器上次使用的应用调试端口，attach 交接用）。
+// 都在 %AppData%\xflow，绝不碰 %AppData%\xstreaming。
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -165,5 +166,33 @@ export function loadUpdateState(path: string = statePath()): UpdateState {
 }
 
 export function saveUpdateState(state: UpdateState, path: string = statePath()): void {
+  writeJson(path, state);
+}
+
+// ---- cdp-port.json：上次启动器给应用选的调试端口（动态端口方案下新实例靠它交接 attach）----
+export interface CdpPortState {
+  schema: number;
+  port: number;
+  pid: number | null; // spawn 时的应用主进程 PID（应用重启换 PID 合法，仅作诊断参考）
+  at: number;
+}
+
+export function cdpPortStatePath(): string {
+  return join(appDataDir(), 'cdp-port.json');
+}
+
+export function loadCdpPortState(path: string = cdpPortStatePath()): CdpPortState | null {
+  const raw = readJson<Partial<CdpPortState>>(path, {} as Partial<CdpPortState>);
+  const port = typeof raw.port === 'number' ? Math.trunc(raw.port) : NaN;
+  if (!(port >= 1 && port <= 65535)) return null; // 严格字段校验：脏文件当不存在
+  return {
+    schema: typeof raw.schema === 'number' ? raw.schema : SCHEMA_VERSION,
+    port,
+    pid: typeof raw.pid === 'number' && Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null,
+    at: typeof raw.at === 'number' ? raw.at : 0,
+  };
+}
+
+export function saveCdpPortState(state: CdpPortState, path: string = cdpPortStatePath()): void {
   writeJson(path, state);
 }

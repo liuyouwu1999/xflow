@@ -176,6 +176,14 @@ export class EnhanceHost {
       // 我们主动 kill 的那次退出不算（killChild 先登记）。
       if (!this.stopped && !this.expectedExit_.has(child)) this.recover(`engine exited code=${code}`);
     });
+    // spawn 异步失败（ENOENT：引擎被杀软误隔离/误删，是这类工具最常见的"损坏"形态）：
+    // 只有 'error' 事件、没有 'exit'，不接线就是未捕获事件裸崩（终审 P1）。走同一条恢复路径。
+    child.on('error', (err: Error) => {
+      const code = (err as NodeJS.ErrnoException).code ?? 'error';
+      this.log(`engine spawn failed: ${code}`);
+      if (this.child === child) this.child = null;
+      if (!this.stopped && !this.expectedExit_.has(child)) this.recover(`engine spawn failed (${code})`);
+    });
   }
 
   private killChild(): void {

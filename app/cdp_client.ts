@@ -49,14 +49,44 @@ export function fetchTargets(port: number): Promise<CdpTarget[]> {
 }
 
 export async function findPageTarget(port: number, urlHint = ''): Promise<CdpTarget> {
-  const targets = await fetchTargets(port);
+  return pickPageTarget(await fetchTargets(port), urlHint);
+}
+
+// ---- page target 选取（纯函数，launch.mjs 的 waitTargets 与会话层共用同一份逻辑）----
+// 盲选首个 page 是安全审阅点名的风险：调试端口上是什么页面就往哪注入。这里的次序：
+//   1. url 命中 urlHint（如 xbox.com 的串流页）
+//   2. app:// 开头（应用原生页面）
+//   3. 首个非内部页的 page target
+// about:blank 刻意放行：冷启动首个窗口常为 about:blank，附着后靠导航事件跟进。
+// 全是内部页则抛错（宁可 attach 重试也不往 devtools/chrome 内部上下文里注入）。
+const INTERNAL_URL_PREFIXES = [
+  'devtools://',
+  'chrome://',
+  'chrome-extension://',
+  'edge://',
+  'chrome-untrusted://',
+  'view-source:',
+  'chrome-error://',
+] as const;
+
+export function isInternalPageUrl(url: string): boolean {
+  const u = String(url || '').toLowerCase();
+  return INTERNAL_URL_PREFIXES.some((p) => u.startsWith(p));
+}
+
+export function pickPageTarget(targets: CdpTarget[], urlHint = ''): CdpTarget {
   const pages = targets.filter((t) => t.type === 'page' && t.webSocketDebuggerUrl);
   if (!pages.length) throw new CdpWsError('no page target');
-  if (urlHint) {
-    const hit = pages.find((t) => t.url.includes(urlHint));
+  const hint = String(urlHint || '');
+  if (hint) {
+    const hit = pages.find((t) => t.url.includes(hint));
     if (hit) return hit;
   }
-  return pages[0];
+  const appPage = pages.find((t) => t.url.toLowerCase().startsWith('app://'));
+  if (appPage) return appPage;
+  const page = pages.find((t) => !isInternalPageUrl(t.url));
+  if (!page) throw new CdpWsError('only internal page targets (devtools/chrome) — not attaching');
+  return page;
 }
 
 interface Pending {

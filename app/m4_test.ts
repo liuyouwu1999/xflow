@@ -21,6 +21,7 @@ import {
   newHandshakeKey,
   parseHandshakeResponse,
 } from './cdp_ws.ts';
+import { isInternalPageUrl, pickPageTarget } from './cdp_client.ts';
 
 // ---- 协议层 ----
 {
@@ -125,5 +126,46 @@ import {
   assert.ok(parser.events.length === 1);
   assert.ok(parser.events[0].payload.toString() === 'chunky');
   console.log('pass ws incremental feed');
+}
+
+// ---- page target 选取（安全审阅风险 1 修复：不再盲选首个 page）----
+{
+  const mk = (id, url, type = 'page') => ({
+    id, type, title: id, url,
+    webSocketDebuggerUrl: `ws://127.0.0.1:1/devtools/${type}/${id}`,
+  });
+  const targets = [
+    mk('d', 'devtools://devtools/bundled/inspector.html'),
+    mk('ext', 'chrome-extension://abc/popup.html'),
+    mk('blank', 'about:blank'),
+    mk('app', 'app://xstreaming/index.html'),
+    mk('web', 'https://www.xbox.com/play'),
+  ];
+  // hint 命中最优先
+  assert.ok(pickPageTarget(targets, 'xbox.com').id === 'web');
+  // hint 不中 → app:// 次选
+  assert.ok(pickPageTarget(targets, 'contoso.com').id === 'app');
+  // 都不中 → 首个非内部页（about:blank 放行——冷启动首窗常态；内部页跳过）
+  const noApp = [
+    mk('d', 'devtools://devtools/bundled/inspector.html'),
+    mk('ext', 'chrome-extension://abc/popup.html'),
+    mk('blank', 'about:blank'),
+    mk('web', 'https://www.xbox.com/play'),
+  ];
+  assert.ok(pickPageTarget(noApp, '').id === 'blank');
+  // 全是内部页：宁可抛错重试，也不往 devtools/chrome 内部上下文注入
+  assert.throws(() => pickPageTarget([mk('d', 'devtools://x'), mk('c', 'chrome://settings')], ''), CdpWsError);
+  // 没有任何 page target
+  assert.throws(() => pickPageTarget([mk('svc', 'x', 'service')], ''), CdpWsError);
+  // isInternalPageUrl：大小写不敏感 + 全前缀
+  assert.ok(isInternalPageUrl('CHROME://settings'));
+  assert.ok(isInternalPageUrl('chrome-error://chromewebdata'));
+  assert.ok(isInternalPageUrl('view-source:http://x'));
+  assert.ok(isInternalPageUrl('chrome-untrusted://x'));
+  assert.ok(isInternalPageUrl('edge://version'));
+  assert.ok(!isInternalPageUrl('about:blank'), 'about:blank 刻意放行');
+  assert.ok(!isInternalPageUrl('app://main'));
+  assert.ok(!isInternalPageUrl('https://xbox.com'));
+  console.log('pass cdp page target selection');
 }
 console.log('ALL M4 TESTS PASS');

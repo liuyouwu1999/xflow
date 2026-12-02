@@ -18,7 +18,7 @@
 //   - 镂空矩形每 60ms 无条件上报，每次都触发一轮回灌 + 一行引擎配置。现在界面只在变化时
 //     上报，这里只有引擎键真的变了才回灌面板。
 //   - 码率采样对 Promise 做了 JSON.stringify，拿到的永远是空对象（现由 net_stats.ts 负责）。
-import { CdpSession, findPageTarget, type CdpTarget } from './cdp_client.ts';
+import { CdpSession, findPageTarget, isInternalPageUrl, type CdpTarget } from './cdp_client.ts';
 import {
   DEFAULT_CONFIG,
   configMessage,
@@ -34,9 +34,16 @@ import { netStatsScript } from './net_stats.ts';
 import { isStreamUrl } from './ui_logic.ts';
 import type { EnhanceHost, EngineMessage } from './enhance_host.ts';
 
+// 端口属主被别的进程确定性持有（cdp_guard 校验 mismatch）：重试无意义的快速放弃通道
+class PortOwnerChangedError extends Error {}
+
 export interface EngineSessionOptions {
   cdpPort: number; // 应用 --remote-debugging-port
   urlHint?: string; // page target 过滤（如 'xbox.com'）
+  verifyPort?: (port: number) => Promise<{ ok: boolean; fatal: boolean }>; // 注入前端口属主校验
+  // 缺省跳过（假 CDP 测试没有真实进程属主）。fatal=true = 端口被别的进程确定性持有，
+  // 立即放弃；fatal=false = 暂时不可判定/没人监听，按"连不上"重试。
+  onSessionLost?: () => void; // CDP 会话断开、即将重连：调用方可作废属主校验缓存（端口可能已易主）
   onLog?: (line: string) => void;
   onReady?: (ready: { interp: boolean; gpu: string }) => void;
   onGone?: (reason: string) => void; // 应用持续连不上（已关闭）——调用方据此退出
@@ -224,6 +231,13 @@ export class EngineSession {
         return; // attach 成功 → 会话内长驻；断线由 close 回调重启循环
       } catch (e) {
         if (this.stopped) return;
+        if (e instanceof PortOwnerChangedError) {
+          // 调试端口被别的进程持有：确定性失败，重试只会撞同一个错——立即交给
+          // 调用方（启动器据此以独立退出码退出；红线：绝不注入外部调试服务）
+          this.log('cdp port owner check failed — giving up immediately');
+          this.opts.onGone?.('cdp port owner changed');
+          return;
+        }
         this.log('cdp attach failed, retry in 2s');
         // 应用关了（或没带调试端口在跑）：持续连不上就别永远空转——交给启动器退出。
         // 首次启动等久一点（应用冷启动慢）；贴上过之后又连不上 = 应用被关了，
@@ -240,6 +254,15 @@ export class EngineSession {
   }
 
   private async attachOnce(): Promise<void> {
+    // 属主校验先行（注入前的硬门）：端口上应答的必须是目标应用的调试服务
+    if (this.opts.verifyPort) {
+      const v = await this.opts.verifyPort(this.opts.cdpPort);
+      if (!v.ok) {
+        if (v.fatal) throw new PortOwnerChangedError('cdp port owner mismatch');
+        // no-listener / indeterminate：按普通"连不上"走重试
+        throw new Error('cdp port owner check failed (will retry)');
+      }
+    }
     const target: CdpTarget = await findPageTarget(this.opts.cdpPort, this.opts.urlHint ?? '');
     this.log(`cdp target: ${this.urlHost(target.url)}`);
     const cdp = new CdpSession({
@@ -250,6 +273,15 @@ export class EngineSession {
     if (this.stopped) {
       cdp.close(); // attach 期间 stop()：即刻收尾（审阅 P2 泄漏路径）
       return;
+    }
+    // 页面身份门（注入前最后一道防线）：属主校验被竞态绕过时，至少不把 JS 注进
+    // devtools/chrome 内部上下文。放在 this.cdp 赋值与任何 CDP 副作用之前
+    // （Runtime.evaluate 无需先 enable）；探不到 href 视为不确定 → 重试，
+    // 不能吞——吞了这道门在竞态下形同虚设。
+    const href = await cdp.evaluate<string>('location.href').catch(() => null);
+    if (typeof href !== 'string' || isInternalPageUrl(href)) {
+      cdp.close(); // 套用上面的泄漏防护样板；此时 onClosedByPeer 未接线，不会误触重连
+      throw new Error('page identity check failed: ' + JSON.stringify(href));
     }
     this.cdp = cdp;
     await cdp.call('Runtime.enable');
@@ -276,6 +308,9 @@ export class EngineSession {
           configMessage({ ...this.config, paused: true }) as unknown as Record<string, unknown>,
         );
         this.log('cdp session lost, re-attaching');
+        // 重连首轮重新做属主校验：断线期间端口可能已易主（终审 P2，
+        // 不作废的话 TTL 缓存会让断线后 30s 内的重连跳过校验）
+        this.opts.onSessionLost?.();
         this.startAttachLoop();
       }
     };

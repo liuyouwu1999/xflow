@@ -113,6 +113,9 @@ if ($code -ne 0) {
     if ($code -eq 3) {
         Fail 'Another launcher is already running. If you just closed the app, it may linger a few seconds - wait a moment and double-click again.' 3
     }
+    if ($code -eq 4) {
+        Fail 'The debug port failed its ownership check: another program took the port the app was using. Close the other program (or restart XStreaming via this shortcut) and try again.' 4
+    }
     $reason = ''
     if (Test-Path -LiteralPath $logHint) {
         $tail = Get-Content -LiteralPath $logHint -Tail 6 -ErrorAction SilentlyContinue

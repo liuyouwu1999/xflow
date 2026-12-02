@@ -103,15 +103,14 @@ function Write-State([string]$phase, [string]$backupDir, [bool]$clearPending) {
 }
 
 function Start-AppAndLauncher {
-  if ($appExe -and (Test-Path -LiteralPath $appExe)) {
-    Log 'starting app'
-    Start-Process -FilePath $appExe -ArgumentList '--remote-debugging-port=9222' -WorkingDirectory (Split-Path -Path $appExe -Parent) | Out-Null
-    Start-Sleep -Milliseconds 1500
-  } elseif (Test-Path -LiteralPath (Join-Path $installDir 'XStreaming\XStreaming.exe')) {
-    $appExe = Join-Path $installDir 'XStreaming\XStreaming.exe'
-    Log 'starting bundled app'
-    Start-Process -FilePath $appExe -ArgumentList '--remote-debugging-port=9222' -WorkingDirectory (Split-Path -Path $appExe -Parent) | Out-Null
-    Start-Sleep -Milliseconds 1500
+  # The updater never starts the app itself (the old version hard-coded
+  # --remote-debugging-port=9222 here, which broke the dynamic-port scheme).
+  # launch.mjs verifies ownership and spawns the app with a dynamic port -
+  # port decisions live in exactly one place.
+  if (-not ($appExe -and (Test-Path -LiteralPath $appExe))) {
+    if (Test-Path -LiteralPath (Join-Path $installDir 'XStreaming\XStreaming.exe')) {
+      $appExe = Join-Path $installDir 'XStreaming\XStreaming.exe'
+    }
   }
   if (Test-Path -LiteralPath $launcherCmd) {
     Log 'starting launcher'

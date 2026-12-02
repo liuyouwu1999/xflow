@@ -20,9 +20,9 @@ sys.stderr.reconfigure(encoding="utf-8")
 
 ROOT = Path(__file__).resolve().parent.parent
 README = ROOT / "README.md"
-README_ZH = ROOT / "README.zh-CN.md"
+README_EN = ROOT / "README.en.md"
 
-# README.md = 英文（默认门面）；README.zh-CN.md = 中文。两份都要存在、板块都要齐。
+# README.md = 中文（默认门面）；README.en.md = English。两份都要存在、板块都要齐。
 REQUIRED_SECTIONS = [
     "Download & Install",
     "Features",
@@ -93,15 +93,15 @@ def local_targets(text: str) -> List[Tuple[str, str]]:
     return out
 
 
-def check(readme: Path) -> List[str]:
+def check(readme: Path, sections: List[str] = REQUIRED_SECTIONS) -> List[str]:
     errs: List[str] = []
     if not readme.is_file():
         return [f"缺少 {readme}"]
     text = readme.read_text(encoding="utf-8")
 
     headings = read_headings(text)
-    if headings != REQUIRED_SECTIONS:
-        errs.append(f"板块顺序不对：实际 {headings}，期望 {REQUIRED_SECTIONS}")
+    if headings != sections:
+        errs.append(f"板块顺序不对：实际 {headings}，期望 {sections}")
 
     for badge in REQUIRED_BADGES:
         if badge not in text:
@@ -155,11 +155,10 @@ def self_test() -> int:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--self-test", action="store_true")
-    ap.add_argument("--path", default=str(README))
     args = ap.parse_args()
     if args.self_test:
         return self_test()
-    errs = check(Path(args.path))
+    errs = check(README, REQUIRED_SECTIONS_ZH)
     failed = False
     if errs:
         print("README 检查失败：", file=sys.stderr)
@@ -168,26 +167,14 @@ def main() -> int:
         failed = True
     else:
         print("README.md 检查通过")
-    zh = check(README_ZH)
-    if zh:
-        # 中文版的板块期望按中文口径再校一遍
-        text = README_ZH.read_text(encoding="utf-8") if README_ZH.is_file() else ""
-        zh_errs = ["README.zh-CN.md 缺失"] if not README_ZH.is_file() else []
-        headings = read_headings(text)
-        if headings != REQUIRED_SECTIONS_ZH:
-            zh_errs.append(f"zh 板块顺序不对：实际 {headings}，期望 {REQUIRED_SECTIONS_ZH}")
-        for kind, target in local_targets(text):
-            if kind == "image" and not (ROOT / target).is_file():
-                zh_errs.append(f"zh 图片不存在: {target}")
-            elif kind == "link" and target != "README.md" and not (ROOT / target).exists():
-                zh_errs.append(f"zh 本地链接不存在: {target}")
-        if zh_errs:
-            failed = True
-            print("README.zh-CN.md 检查失败：", file=sys.stderr)
-            for e in zh_errs:
-                print(f"  {e}", file=sys.stderr)
-        else:
-            print("README.zh-CN.md 检查通过")
+    en = check(README_EN)
+    if en:
+        failed = True
+        print("README.en.md 检查失败：", file=sys.stderr)
+        for e in en:
+            print(f"  {e}", file=sys.stderr)
+    else:
+        print("README.en.md 检查通过")
     if failed:
         return 1
     return 0

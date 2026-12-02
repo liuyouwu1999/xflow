@@ -1,5 +1,9 @@
 import { findPageTarget, CdpSession } from './cdp_client.ts';
-const t = await findPageTarget(9222);
+// 端口从 --port 读（默认 9222 只是老习惯兜底）：启动器现在动态分配端口，
+// 实际端口看 %AppData%\xflow\cdp-port.json 或启动器日志。
+const argPort = process.argv.indexOf('--port');
+const port = argPort >= 0 ? Number(process.argv[argPort + 1]) : 9222;
+const t = await findPageTarget(port);
 const cdp = new CdpSession();
 await cdp.connect(t.webSocketDebuggerUrl);
 await cdp.call('Runtime.enable');

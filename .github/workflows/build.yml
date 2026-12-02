@@ -103,6 +103,7 @@ jobs:
             'app/m4_test.ts',
             'app/enhance_host_test.ts',
             'app/m4_session_test.ts',
+            'app/cdp_guard_test.ts',
             'app/ui_logic_test.ts',
             'app/ui_render_test.ts'
           )

@@ -4,6 +4,8 @@
 // 跑法：node app/enhance_host_test.ts
 import assert from 'node:assert';
 import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { EnhanceHost, HeartbeatMonitor } from './enhance_host.ts';
 
 // ---- ① 纯逻辑 ----
@@ -74,6 +76,28 @@ console.log(`pass 集成：遥测 ${msgCount} 条、重启一次、onGone 一次
   assert.ok(evs.some((e) => e.startsWith('gone:engine exited code=3')), '第二次退出 → onGone：' + JSON.stringify(evs));
   assert.equal(evs.filter((e) => e === 'msg:telemetry').length, 6, '两个实例各 3 条遥测');
   console.log('pass 引擎自行退出 → 重启一次 → 再退 → onGone');
+}
+
+// ---- ④ spawn 异步失败（ENOENT）→ 走恢复路径 → onGone，绝不裸崩 ----
+// 引擎被杀软误隔离/误删时 spawn 只发 'error' 事件（无 'exit'），不接线就是
+// 未捕获事件把整个启动器带崩（v1.0.0.2 终审 P1）。
+{
+  const evs: string[] = [];
+  const h = new EnhanceHost({
+    exePath: join(tmpdir(), `xs-no-such-engine-${process.pid}.exe`),
+    heartbeatTimeoutMs: 400,
+    restartDelayMs: 100,
+    onLog: (l) => evs.push(`log:${l}`),
+    onGone: (r) => evs.push(`gone:${r}`),
+  });
+  h.start();
+  const until = Date.now() + 6000;
+  while (Date.now() < until && !evs.some((e) => e.startsWith('gone:'))) await wait(50);
+  h.stop();
+  assert.ok(evs.some((e) => e.startsWith('log:engine spawn failed: ENOENT')), `应记录 spawn 失败原因：${JSON.stringify(evs)}`);
+  assert.ok(evs.some((e) => e.startsWith('log:engine spawn failed (ENOENT), restarting')), '应走恢复路径重启一轮');
+  assert.equal(evs.filter((e) => e.startsWith('gone:engine spawn failed')).length, 1, `第二次失败 → onGone：${JSON.stringify(evs)}`);
+  console.log('pass spawn ENOENT → 恢复路径 → onGone（不裸崩）');
 }
 console.log('enhance_host_test: 全部通过');
 process.exit(0);
