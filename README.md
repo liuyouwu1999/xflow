@@ -21,7 +21,7 @@
   <a href="#下载安装">下载安装</a> · <a href="#常见问题">常见问题</a> · <a href="#功能">功能</a> · <a href="#界面预览">界面预览</a> · <a href="#从源码构建">从源码构建</a> · <a href="#参与贡献">参与贡献</a> · <a href="#红线">红线</a> · <a href="#第三方组件">第三方组件</a> · <a href="#许可证">许可证</a>
 </p>
 
-当前版本 **v1.0.0.2**。配置与行为仍可能变动。
+当前版本 **v1.0.0.3**。配置与行为仍可能变动。
 
 > **非官方声明**：本项目为独立社区工具，与 Microsoft、Xbox、NVIDIA、AMD 均无关联，亦非 XStreaming（Geocld/XStreamingDesktop）官方组成部分。串流服务本身不受本项目影响。使用即自担风险。
 
@@ -97,23 +97,7 @@ Get-FileHash .\xflow-<版本>-win-x64.zip -Algorithm SHA256
 
 实验功能（默认关闭，可能因游戏而异）：
 
-- AI 插帧、VSR 空间重建（EASU）、影调增强、HDR 输出
-
-### AI 插帧（实验）
-
-- 包内自带 AI 插帧脚本（`ai/` 目录）；模型不随包，按 GPU 编译的 TensorRT plan 体积大且机型相关——ONNX 模型在本 release 页单独下载（`rife_v46.onnx`，Practical-RIFE v4.6，MIT）。
-- 自助开启三步：
-
-  1. 从本 release 页下载 `rife_v46.onnx`，放到安装目录 `ai/model/` 下；
-  2. 装一次性依赖（编译与推理都需要）：
-
-     ```
-     pip install tensorrt-cu12-bindings tensorrt_cu12_libs nvidia-cuda-runtime nvidia-cuda-nvrtc cupy --extra-index-url https://pypi.nvidia.com
-     ```
-
-  3. 编译 plan 并放到 `ai/model/`：`python ai/rebuild_plan.py`（约 1~10 分钟）。
-
-- 面板打开 AI 插帧，首次加载模型需要几十秒。TensorRT plan 按 GPU 架构编译，换显卡后重跑一遍第 3 步即可；依赖缺失或推理超时自动回退到光流着色器插帧，面板如实显示状态，不影响其他功能。
+- VSR 空间重建（EASU）、影调增强、HDR 输出
 
 没有 NVIDIA RTX / NVOFA 的机器：插帧不可用，其余直通 + 锐化照常工作，面板会显示原因。
 

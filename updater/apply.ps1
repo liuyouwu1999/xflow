@@ -237,6 +237,7 @@ try {
 
   $backupDir = Join-Path $backupRoot ($oldVersion + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
   New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+  # 'ai' = retired AI frame interpolation dir: no longer shipped; listed so old installs back it up
   $known = @('xflow.exe', 'xstreaming-engine.exe', 'xflow.cmd', 'VERSION.txt', 'README.md', 'LICENSE',
     'THIRD_PARTY_NOTICES.md', 'app', 'runtime', 'updater', 'docs', 'ai')
   $items = @()
@@ -262,6 +263,14 @@ try {
     Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
   }
   Log 'swap done'
+
+  # Retired AI frame interpolation: the package has no ai/. The old install's ai/ went into the
+  # backup with $known above, so drop it here; Restore-Backup puts it back on rollback.
+  $staleAi = Join-Path $installDir 'ai'
+  if ((Test-Path -LiteralPath $staleAi) -and -not (Test-Path -LiteralPath (Join-Path $staging 'ai'))) {
+    Remove-Item -LiteralPath $staleAi -Recurse -Force
+    Log 'retired: removed ai/'
+  }
 
   $installedVersion = (Get-Content -Raw -LiteralPath (Join-Path $installDir 'VERSION.txt')).Trim()
   if ($installedVersion -ne $newVersion) { Fail "after swap VERSION.txt=$installedVersion, expected $newVersion" }

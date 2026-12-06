@@ -91,6 +91,12 @@ def main() -> int:
     if not APPLY.is_file():
         print(f"apply.ps1 不存在: {APPLY}", file=sys.stderr)
         return 2
+    # Windows PowerShell 5.1 把无 BOM 的脚本按系统 ANSI 代码页读（中文系统 = GBK）：脚本里出现中文时
+    # 行尾的半个字会吞掉换行，把下一句并进注释（2026-12-05 实测）。这个文件必须保持纯 ASCII
+    if any(b > 0x7F for b in APPLY.read_bytes()):
+        print("apply.ps1 含非 ASCII 字符：PowerShell 5.1 按 ANSI 读无 BOM 脚本会解析错位，注释请用英文",
+              file=sys.stderr)
+        return 2
 
     global NEW_VERSION, OLD_VERSION
     with zipfile.ZipFile(zp) as zf:
@@ -108,6 +114,10 @@ def main() -> int:
         (install / "VERSION.txt").write_text(OLD_VERSION + "\n", encoding="utf-8")
         (install / "XStreaming").mkdir()
         (install / "XStreaming" / "keep.txt").write_text("keep me\n", encoding="utf-8")
+        # 老安装里的 AI 插帧目录（功能已下线）：回滚时必须原样保留，正常替换后必须清掉
+        stale_ai = install / "ai" / "model"
+        stale_ai.mkdir(parents=True)
+        (stale_ai / "stale.plan").write_text("stale\n", encoding="utf-8")
         state = {
             "schema": 1,
             "lastAutoCheckAt": 0,
@@ -142,6 +152,8 @@ def main() -> int:
             raise SystemExit("回滚后 VERSION.txt 不是旧版本")
         if not (install / "XStreaming" / "keep.txt").is_file():
             raise SystemExit("回滚丢了 XStreaming/")
+        if not (install / "ai" / "model" / "stale.plan").is_file():
+            raise SystemExit("回滚丢了老安装的 ai/")
         st = json.loads((base / "update-state.json").read_text(encoding="utf-8-sig"))
         if st.get("pending") is None:
             raise SystemExit("回滚不应清掉待装 pending")
@@ -161,11 +173,17 @@ def main() -> int:
             raise SystemExit("替换后缺少引擎 xstreaming-engine.exe")
         if not (install / "XStreaming" / "keep.txt").is_file():
             raise SystemExit("替换丢了 XStreaming/")
-        # 随包 AI（2026-12-02）：zip 带 ai/ 时替换后必须原样在（防 $known 再漏 'ai'）
+        # AI 插帧已下线：新包不带 ai/ → 老安装的 ai/ 被清掉。
+        # 旧式包（带 ai/）→ 整目录换新，陈旧文件不残留
+        if (install / "ai" / "model" / "stale.plan").exists():
+            raise SystemExit("替换后老安装的 ai/ 残留")
         with zipfile.ZipFile(zp) as zf:
-            ai_entries = [n for n in zf.namelist() if n.startswith("ai/") and not n.endswith("/")]
-        if ai_entries and not (install / "ai" / "worker" / "trt_worker.py").is_file():
-            raise SystemExit("替换丢了 ai/（随包 AI 三件套）")
+            has_ai = any(n.startswith("ai/") for n in zf.namelist())
+        if has_ai:
+            if not (install / "ai" / "worker" / "trt_worker.py").is_file():
+                raise SystemExit("替换丢了 ai/（旧式包随带）")
+        elif (install / "ai").exists():
+            raise SystemExit("新包不带 ai/，但老安装的 ai/ 没被清掉")
         st = json.loads((base / "update-state.json").read_text(encoding="utf-8-sig"))
         if st.get("pending") is not None or st.get("download") is not None:
             raise SystemExit("成功后 pending/download 未清")

@@ -165,11 +165,14 @@ jobs:
         shell: pwsh
         run: python tools/test_updater_apply.py --zip "dist/xflow-${{ steps.ver.outputs.version }}-win-x64.zip"
 
+      # 交接产物只在 tag 构建有消费者（release job），消费后即删——
+      # main 构建上传纯浪费：单份 200-300MB、留存 7 天，把 0.5GB Actions 存储配额打满（实测）
       - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: release-dist
           path: dist/*
-          retention-days: 7
+          retention-days: 1
 
   clangcl:
     # 交叉验证：同一份源码必须同时过 clang-cl（CI 上的第二双眼睛）
@@ -250,7 +253,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          # 只挡同版本重复发版；其他 release（历史版本、ai-model 资产载体）不碍事。
+          # 只挡同版本重复发版；其他 release（历史版本）不碍事。
           # 注意 pwsh：>/dev/null 会被解析成写"根盘 dev 目录下的 null 文件"，必须用 2>$null
           gh release view "$tag" --repo "$env:GITHUB_REPOSITORY" 2>$null | Out-Null
           if ($LASTEXITCODE -eq 0) { throw "Release $tag 已存在，禁止重复发版" }
@@ -271,23 +274,7 @@ jobs:
             throw "发版说明含旧品牌变体，禁止发版"
           }
 
-      - name: 下载 AI 模型 ONNX（release 单独附件；源 = 本仓 ai-model release）
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          gh release download ai-model -R "$env:GITHUB_REPOSITORY" `
-            -p 'rife_v46.onnx' -D 'dist' --clobber
-          if ($LASTEXITCODE -ne 0) {
-            throw "onnx 下载失败：本仓需有 ai-model release 且含 rife_v46.onnx" +
-                  "（tools/export_rife_onnx.py 生成后 gh release upload 上传）"
-          }
-          $f = Get-Item 'dist/rife_v46.onnx'
-          if ($f.Length -lt 10MB) { throw "onnx 资产过小（$($f.Length) 字节）" }
-          Write-Host "onnx 就绪：$($f.Length) 字节"
-
-      - name: 创建 Release（5 个附件，body 带 sha256 围栏）
+      - name: 创建 Release（4 个附件，body 带 sha256 围栏）
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -300,7 +287,6 @@ jobs:
             --notes-file "dist/release-body.md" `
             "dist/xflow-$v-win-x64.zip" `
             "dist/xflow-$v-win-x64-full.zip" `
-            "dist/rife_v46.onnx" `
             "dist/SHA256SUMS-$v.txt" `
             "dist/SHA256SUMS.txt"
           if ($LASTEXITCODE -ne 0) { throw "gh release create 失败" }
@@ -311,3 +297,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python tools/verify_release.py --tag "${{ github.ref_name }}" --dist dist --repo "$env:GITHUB_REPOSITORY"
+
+      - name: 清理交接产物（消费完即删，不占 Actions 存储）
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $a = (gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts?name=release-dist" 2>$null | ConvertFrom-Json).artifacts
+          if ($a) {
+            foreach ($x in $a) {
+              gh api -X DELETE "repos/$env:GITHUB_REPOSITORY/actions/artifacts/$($x.id)"
+              Write-Host "deleted artifact $($x.id)"
+            }
+          } else { Write-Host "no release-dist artifact to clean" }
+          # pwsh 结尾隐式 exit LASTEXITCODE（gh DELETE 成功为 0，但防别处残留），显式归零
+          exit 0

@@ -29,6 +29,8 @@ struct FrameStats {
                                   // CPU 侧拟合。χ²(4) 刻度换算：θ_norm = θ_raw/160，
                                   // 实验口径，实测分布后校准）
     float meanDiff = 0.0f;        // 帧间平均差（0..1 归一化）
+    float meanLumaDelta = 0.0f;   // 两帧亮度均值之差（B−A）：闪光/曝光变化时大，切镜时小。
+                                  // 切镜判定先从 meanDiff 里扣掉它（一阶增益补偿）
     float strongTileRatio = 0.0f; // 强变化分区占比（|d| > 0.048）
     float costHighRatio = 0.0f;   // NVOFA cost 高像素占比
     float occlusionRatio = 0.0f;  // 前后向不一致（遮挡）占比
@@ -113,12 +115,17 @@ public:
         v.stillToMotion = lastDup_ && !v.dup;
         lastDup_ = v.dup;
 
-        // D2 切镜 = 整幅画面真的换了：帧间平均差大；或强变化分区过半**且**平均差也不小
+        // D2 切镜 = 整幅画面真的换了。先扣掉全局亮度变化：爆炸、闪电、自动曝光让整幅
+        // 画面一起变亮变暗（meanDiff ≈ |亮度均值之差|），结构没变，不是切镜。旧规则把每一次
+        // 闪光都判成切镜，那一对就不补了（画面提前跳一拍）。
+        //   切镜 = 结构差大；或强变化分区过半**且**结构差也不小
         //（快速平移时强变化分区也会过半而平均差很小——只看分区会把平移当切镜）；
         // 或杂乱度超过按灵敏度定的阈值（≤4 档不判，见 thetaCut）。
+        const float structuralDiff =
+            std::max(0.0f, fs.meanDiff - std::fabsf(fs.meanLumaDelta));
         const int sens = sens_.load(std::memory_order_relaxed);
-        v.cut = v.stall || fs.meanDiff > p_.cutMeanDiff
-             || (fs.strongTileRatio > p_.strongTileCut && fs.meanDiff > p_.cutStrongMeanDiff)
+        v.cut = v.stall || structuralDiff > p_.cutMeanDiff
+             || (fs.strongTileRatio > p_.strongTileCut && structuralDiff > p_.cutStrongMeanDiff)
              || fs.coherence > thetaCut(sens);
 
         // D4 拿不准（NVOFA 代价高 / 前后向不一致多）：只记账，路由照常合成（见 route.h）。

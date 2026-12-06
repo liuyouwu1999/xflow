@@ -31,7 +31,6 @@
 #include "capture/recorder.h"
 #include "capture/shared_ring.h"
 #include "capture/wgc.h"
-#include "ai/ai_worker.h"
 #include "common/com.h"
 #include "common/crash_dump.h"
 #include "common/log.h"
@@ -635,16 +634,6 @@ private:
                           && criteriaGpu_.bindCosts(flowCostF11_[0], flowCostF11_[1]);
                     if (!critOk) logLine("enhance: criteria pass off (%s)", creason.c_str());
                 }
-                // AI 拍（R2）：合成器装 AI 输出纹理 + 槽纹理 SRV（尺寸重建后随管线重装）。
-                if (ok) {
-                    ai_.ctxSeq_ = &ctxSeq_;
-                    compose_.initAi(960, 512);
-                    ID3D11Texture2D* aiSlots[SlotRing::kSlots] = {};
-                    for (int slot = 0; slot < SlotRing::kSlots; ++slot)
-                        aiSlots[slot] = ring_.slotTexture(slot);
-                    ai_.bindSlots(device11_, aiSlots, SlotRing::kSlots, spec->width,
-                                  spec->height);
-                }
                 if (!ok && cfNt) { // init 中途失败：句柄不入台账，就地关
                     CloseHandle(cfNt);
                     cfNt = nullptr;
@@ -685,7 +674,6 @@ private:
             of11_.destroy(); // 隐式注销全部注册（显式 unregister 在 610.88 上崩）
             criteriaGpu_.destroy();
             compose_.destroy();
-            ai_.unbindSlots(); // 槽纹理随代际换血，AI 的 SRV 一并撤
             ++composeGen_;
             pipelineLive_.store(false, std::memory_order_release);
             pipelineEpoch_.store(0, std::memory_order_release);
@@ -933,8 +921,6 @@ private:
 
     // 呈现线程：一次合成 dispatch 提交。try_lock——采集线程正在 execute/拆装时本拍
     // 不插帧（退直通），呈现线程绝不阻塞。锁内再核对链路实例号：链路可能刚被撤。
-    // AI 拍（R2）：印章帧对的 AI 结果已发布、φ 落在设计点容差内 → 本拍用 AI 帧替代
-    // 着色器合成；没对上（worker 没跑完/迟到了）→ 现有着色器照常，绝不等待。
     static uint64_t composeSubmitFn(void* ctx,
                                     const present::PresentEngineD3D11::InterpQuery& q)
     {
@@ -945,25 +931,8 @@ private:
         if (q.link->gen != self->composeGen_
             || !self->pipelineLive_.load(std::memory_order_relaxed))
             return 0;
-        const auto cfgNow = self->config_.load();
-        if (cfgNow->aiInterp && q.usable && !q.late && q.phi > 0.25f && q.phi < 0.95f) {
-            const ai::AiWorker::Result r = self->ai_.publishedResult();
-            const float dt = q.phi > r.t ? q.phi - r.t : r.t - q.phi;
-            // 0.15：2 倍倍数下每对只有一张合成拍，落点随刷新栅格相位摆动——0.12 时
-            // 约十分之一对的 AI 结果等不到拍（aiLost ≈10%），放宽到 ±0.15（≈3ms@48fps）
-            if (r.curGen == uint64_t(q.curGen) && dt <= 0.15f
-                && self->compose_.aiReady()) {
-                const uint64_t v = self->compose_.submitAiFrame(
-                    self->ai_.outSlotView(r.shmSlot));
-                if (v) {
-                    self->ai_.markConsumed(r.curGen);
-                    self->ai_.countAiTick();
-                    return v;
-                }
-            }
-        }
         return self->compose_.submitFrame(q.prevSlot, q.curSlot, q.flowIdx, q.phi,
-                                          float(cfgNow->uiProtection));
+                                          float(self->config_.load()->uiProtection));
     }
 
     static constexpr double kStampWaitUs = 1500.0; // 等光流印章的上限（微秒）
@@ -1035,40 +1004,11 @@ private:
                 fstamp_.publish(v, nvPrev_.generation, cur.generation, uint32_t(nvPrev_.slot),
                                 uint32_t(cur.slot), int(pair * 2), fl,
                                 int64_t(tAms * 1000.0), int64_t(tBms * 1000.0));
-                // AI 拍（R2）：印章已发布，帧对可用 → 同锁内排队降采样+推理。
-                // worker 没跟上（staging 满/未就绪）就跳过——这对的 AI 拍退化为着色器拍。
-                {
-                    const auto cfgNow = config_.load();
-                    if (cfgNow->aiInterp && cfgNow->interp && ai_.captureReady()) {
-                        ID3D11DeviceContext* ctxAi = nullptr;
-                        device11_->GetImmediateContext(&ctxAi);
-                        ai_.captureEnqueue(ctxAi, nvPrev_.slot, cur.slot, cur.generation,
-                                           aiDesignatedPhi_(tAms, tBms));
-                        ctxAi->Release();
-                    }
-                }
             }
         }
         if (nvPrev_.slot >= 0) ring_.ring().releaseRef(nvPrev_, 0);
         nvPrev_ = cur;
         nvPrevQpc_ = curQpc;
-    }
-
-    // AI 拍设计点 φ*（采集线程；本对推理结果预计落进显示时间轴的位置）。
-    // 推导：结果就绪的墙钟 = tB + flow + rt；显示滞后 L（玻璃口径）→ 就绪时刻的 φ =
-    // 1 + (flow + rt − L)/span；再加半个刷新周期（结果到达后的下一拍）。未知量用
-    // 保守初值（rt 未测得 14ms、L 未测得 25ms），实测值随遥测滚动更新。
-    float aiDesignatedPhi_(double tAms, double tBms) const
-    {
-        const double span = tBms - tAms > 1.0 ? tBms - tAms : 1.0;
-        const double flowMs = double(lastExecWallUs_) / 1000.0;
-        const double rt = ai_.rtMs() > 1.0 ? ai_.rtMs() : 14.0;
-        const timeline::LController::Stats st =
-            tl_ ? tl_->stats() : timeline::LController::Stats{};
-        const double L = st.L > 1.0 ? st.L : 25.0;
-        const double refresh = tl_ ? tl_->refreshPeriodMs() : 6.94;
-        const double phi = 1.0 + (flowMs + rt - L) / span + 0.5 * refresh / span;
-        return float(std::min(0.88, std::max(0.35, phi)));
     }
 
     // 发布时的预置判定位（判据包还没回来）：只放零滞后可得的结论。
@@ -1121,11 +1061,11 @@ private:
                             (unsigned long long)td.calls, (unsigned long long)td.ok,
                             (unsigned long long)td.nonPositive, (unsigned long long)td.failed);
                 }
-                logLine("criteria stats: md=%.4f strong=%.3f coh=%.3f cost=%.3f occ=%.3f "
+                logLine("criteria stats: md=%.4f ld=%.4f strong=%.3f coh=%.3f cost=%.3f occ=%.3f "
                         "maxFlow=%.1f zero=%.2f luma=%.3f -> dup=%d cut=%d stall=%d low=%d",
-                        fs.meanDiff, fs.strongTileRatio, fs.coherence, fs.costHighRatio,
-                        fs.occlusionRatio, fs.maxAbsFlowPx, fs.zeroRatio, fs.maxLuma,
-                        int(verdict.dup), int(verdict.cut), int(verdict.stall),
+                        fs.meanDiff, fs.meanLumaDelta, fs.strongTileRatio, fs.coherence,
+                        fs.costHighRatio, fs.occlusionRatio, fs.maxAbsFlowPx, fs.zeroRatio,
+                        fs.maxLuma, int(verdict.dup), int(verdict.cut), int(verdict.stall),
                         int(verdict.lowConf));
             }
         }
@@ -1164,43 +1104,11 @@ private:
         synthGpuUs_.store(int64_t(compose_.pollSynthGpuMs() * 1000.0));
     }
 
-    // AI worker 启动退避：失败后 2s 内不再试；连败 5 次 = 环境缺失，不再自动重试
-    //（开关重开才会再试；界面与遥测如实显示不可用）。
-    bool aiStartable_(uint32_t st)
-    {
-        if (aiStartFails_ >= 5) return false;
-        if (st != ai::AiWorker::kOff) return false; // 启动中/就绪/失败都由 AI 侧负责
-        return aiLastStartTick_ == 0 || GetTickCount64() - aiLastStartTick_ > 2000;
-    }
-
     void telemetryLoop()
     {
         while (WaitForSingleObject(stopEvent_, 250) != WAIT_OBJECT_0) {
             if (!heartbeatAlive_) break; // 让路性死亡：停心跳 → 应用监督接管
             const auto cfg = config_.load();
-            // AI worker 生命周期（R2）：随 aiInterp 开关启停；进程/依赖失败=状态 Failed，
-            // 界面如实显示，管线自动走现有着色器（不打扰用户）。
-            {
-                const uint32_t st = ai_.state();
-                if (cfg->aiInterp && aiStartable_(st)) {
-                    std::string r;
-                    resolveAiPaths_();
-                    if (ai_.start(device11_, aiScriptPath_.c_str(), aiPlanPath_.c_str(),
-                                  960, 512, stopEvent_, r)) {
-                        logLine("ai: worker 启动中（python + TensorRT）");
-                    } else {
-                        ++aiStartFails_;
-                        aiLastStartTick_ = GetTickCount64();
-                        logLine("ai: worker 启动失败（%s）%s", r.c_str(),
-                                aiStartFails_ >= 5 ? "——放弃本轮（重开开关再试）" : "，2s 后重试");
-                    }
-                } else if (!cfg->aiInterp && st != ai::AiWorker::kOff) {
-                    logLine("ai: 开关关闭，worker 停止");
-                    ai_.stop();
-                    aiStartFails_ = 0;
-                    aiLastStartTick_ = 0;
-                }
-            }
             std::shared_ptr<const capture::RingSpec> spec = ring_.specSnapshot();
             const double hz = present_.refreshHz();
             counters_.refreshHz.store(hz);
@@ -1244,42 +1152,10 @@ private:
             counters_.mode.store(uint64_t(interpOn ? 1
                                                     : (cfg->enabled && !cfg->paused ? 0 : 3)));
             counters_.degradeStage.store(0);
-            // AI 拍遥测（诚实口径）：worker 状态、替换拍数、丢结果/饱和/超时/重启、
-            // 端到端与推理毫秒（worker 回写）
-            counters_.aiState.store(ai_.state());
-            counters_.aiTicks.store(ai_.aiTicks());
-            counters_.aiLost.store(ai_.aiLost());
-            counters_.aiSaturated.store(ai_.saturated());
-            counters_.aiTimeouts.store(ai_.timeouts());
-            counters_.aiRestarts.store(ai_.restarts());
-            counters_.aiRtMsX10.store(ai_.rtMs() > 0 ? uint64_t(ai_.rtMs() * 10 + 0.5) : 0);
-            counters_.aiInferMsX10.store(ai_.inferMs() > 0
-                                             ? uint64_t(ai_.inferMs() * 10 + 0.5)
-                                             : 0);
             counters_.hdrState.store(uint64_t(present_.hdrState()));
             protocol::Output::emit(telemetry::buildMessage(counters_));
         }
     }
-
-    // AI worker 的脚本与 plan 路径（引擎 exe 同级 ai/ 布局；全部不入库，构建期落位）
-    void resolveAiPaths_()
-    {
-        if (!aiScriptPath_.empty()) return; // 只解析一次
-        wchar_t exe[MAX_PATH] = {};
-        GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        std::wstring dir(exe);
-        const size_t slash = dir.find_last_of(L"\\/");
-        if (slash != std::wstring::npos) dir.resize(slash);
-        aiScriptPath_ = dir + L"\\ai\\worker\\trt_worker.py";
-        aiPlanPath_ = dir + L"\\ai\\model\\rife_v46_fp16_ai.plan";
-        if (GetFileAttributesW(aiScriptPath_.c_str()) == INVALID_FILE_ATTRIBUTES)
-            logLine("ai: worker 脚本缺失 %ls（构建链未拷贝？）", aiScriptPath_.c_str());
-        else if (GetFileAttributesW(aiPlanPath_.c_str()) == INVALID_FILE_ATTRIBUTES)
-            logLine("ai: plan 缺失 %ls（tools/fetch_ai_runtime.py 生成）", aiPlanPath_.c_str());
-    }
-    std::wstring aiScriptPath_, aiPlanPath_;
-    ULONGLONG aiLastStartTick_ = 0;
-    int aiStartFails_ = 0;
 
     void shutdown()
     {
@@ -1307,7 +1183,6 @@ private:
             recorder_->stop();
             recorder_.reset();
         }
-        ai_.stop(); // worker 进程先于设备销毁（它的 fence 已由 AI 线程收尾）
         teardownEnhance(); // NVOFA 会话先于槽纹理销毁
         present_.destroy();
         overlay_.stop();
@@ -1379,7 +1254,6 @@ private:
     present::OverlayWindow overlay_;
     present::PresentEngineD3D11 present_;
     compose::ComposeEngineD3D11 compose_;
-    ai::AiWorker ai_; // AI 插帧（R2）：worker 进程 + staging + 握手（见 ai/ai_worker.h）
     std::atomic<int64_t> synthGpuUs_{0}; // 合成 GPU 耗时（微秒定点；采集线程写、遥测读）
     flow11::OpticalFlowSessionD3D11 of11_;
     // ---- 增强管线状态（采集线程写；原子量供呈现/遥测只读）----

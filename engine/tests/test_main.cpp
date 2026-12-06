@@ -750,6 +750,37 @@ XS_TEST(criteria_cut_strong_tiles)
     XS_CHECK(c.onPair(16, 32, 16, fs).cut); // 分区过半 + 平均差也不小 = 整幅画面真的换了
 }
 
+XS_TEST(criteria_cut_gain_compensated)
+{
+    // 全局闪光（爆炸/闪电/自动曝光）：整幅画面一起变亮，平均差很大但结构没变。
+    // 判定先扣掉两帧亮度均值之差——旧规则把每一次闪光都判成切镜，那一对就不补了
+    xs::criteria::Params p;
+    xs::criteria::Criteria c(p);
+    xs::criteria::FrameStats fs = baseStats();
+    fs.meanDiff = 0.24f;
+    fs.meanLumaDelta = 0.22f;      // 结构差 0.02
+    fs.strongTileRatio = 0.9f;     // 强块也过半：第二条规则同样不该判
+    const auto v = c.onPair(0, 16, 16, fs);
+    XS_CHECK(!v.cut);
+    // 整体变暗同理
+    fs.meanLumaDelta = -0.23f;
+    XS_CHECK(!c.onPair(16, 32, 16, fs).cut);
+    // 真切镜：亮度几乎没整体偏移，结构差 = 平均差
+    xs::criteria::FrameStats cut = baseStats();
+    cut.meanDiff = 0.30f;
+    cut.meanLumaDelta = 0.02f;
+    XS_CHECK(c.onPair(32, 48, 16, cut).cut);
+    // 切到一个更亮的场景：扣掉亮度变化后结构差仍然大
+    cut.meanDiff = 0.40f;
+    cut.meanLumaDelta = 0.15f;     // 结构差 0.25
+    XS_CHECK(c.onPair(48, 64, 16, cut).cut);
+    // 两条规则之间的地带：结构差不够第一条（0.08），够第二条（强块过半且 > 0.03）
+    cut.meanDiff = 0.09f;
+    cut.meanLumaDelta = 0.05f;     // 结构差 0.04
+    cut.strongTileRatio = 0.6f;
+    XS_CHECK(c.onPair(64, 80, 16, cut).cut);
+}
+
 XS_TEST(criteria_cut_incoherent_flow_sensitivity_mapping)
 {
     // 灵敏度 ≤4：杂乱流不判切镜；5..10 线性收紧到 0.07（上限 0.5 = 各向同性噪声）

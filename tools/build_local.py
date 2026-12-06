@@ -99,19 +99,6 @@ def build_shaders(out_dir: Path) -> None:
         print(f"[shader] {name} -> {hdr}")
 
 
-def copy_ai_worker(out_dir: Path) -> None:
-    """AI 插帧 worker（R2）：脚本拷进 build/local/ai/worker/（引擎 exe 同级 ai/ 布局）。
-    plan/运行库由 tools/fetch_ai_runtime.py 落位；二进制一律不入仓库。"""
-    src = ENGINE / "ai_worker" / "trt_worker.py"
-    if not src.is_file():
-        return
-    dst = out_dir / "ai" / "worker" / "trt_worker.py"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    import shutil
-    shutil.copy2(src, dst)
-    print(f"[ai-worker] {dst}")
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--zig", required=True, help="zig.exe 完整路径")
@@ -132,7 +119,6 @@ def main() -> int:
         print("engine/src 下没有 .cpp", file=sys.stderr)
         return 2
     build_shaders(OUT)
-    copy_ai_worker(OUT)
 
     opt = "-Og -g" if args.debug else "-O3"
     exe = OUT / "xstreaming-engine.exe"
@@ -161,6 +147,11 @@ def main() -> int:
         zig_compile(zig, hdr, [ENGINE / "tests" / "hdr_test.cpp"], "-Og")
         print("[gpu-test] hdr_test")
         subprocess.run([str(hdr)], check=True)
+        # 判据统计回归：整体提亮时「两帧亮度均值之差」≈ 平均差（切镜判定的增益补偿靠它）
+        crit = OUT / "criteria-stats-test.exe"
+        zig_compile(zig, crit, [ENGINE / "tests" / "criteria_stats_test.cpp"], "-Og")
+        print("[gpu-test] criteria_stats_test")
+        subprocess.run([str(crit)], check=True)
 
     if args.no_run:
         return 0

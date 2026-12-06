@@ -33,7 +33,7 @@ import {
 } from './ui_logic.ts';
 
 /** 界面版本：改了界面就必须改它，否则已打开的页面不会换新。 */
-export const UI_VERSION = '2026-12-02.1';
+export const UI_VERSION = '2026-12-05.1';
 
 export interface DrawerOptions {
   audioDelayMaxMs?: number; // 默认 250
@@ -65,7 +65,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   var MON_HTML = ${JSON.stringify(monHtml())};
   var DEFAULTS = { interp: true, enhance: true, sharpen: true, sharpenStrength: 0.5, dedupSensitivity: 5,
                    uiProtection: 0.75, splitCompare: 0, interpMultiplier: 0, vsrScale: 100, audioDelayMs: 0, vsync: true,
-                   aiInterp: true, toneLevel: 0, hdrOutput: false };
+                   toneLevel: 0, hdrOutput: false };
   var streamClass = 'xse-stream';
 
   var state = JSON.parse(JSON.stringify(DEFAULTS));
@@ -211,7 +211,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   ['close','dot','status','sw-interp','row-effect','seg-effect','row-vsync','sw-vsync','sw-sharp','row-strength',
    'sl-sharp','v-sharp','sl-audio','v-audio','compare','rec','fs','reset','done','adv-toggle','adv-body',
    'upd','upd-text','upd-act','upd-ignore','upd-auto',
-   'seg-mult','sl-uiprot','v-uiprot','seg-vsr','seg-buffer','sw-avunbind','turbo-state','sw-turbo','row-ai','sw-ai','ai-state','row-tone','seg-tone','row-hdr','sw-hdr','hdr-state',
+   'seg-mult','sl-uiprot','v-uiprot','seg-vsr','seg-buffer','sw-avunbind','turbo-state','sw-turbo','row-tone','seg-tone','row-hdr','sw-hdr','hdr-state',
    'm-dot','m-status','m-hz','m-fps','m-gen','m-bps','m-rtt','m-loss','m-res','m-lat','more-toggle','more','bars',
    'm-low','m-gap','m-brk','m-cap','m-proc','m-disp','m-wait','m-why','m-stall'].forEach(function (k) {
     E[k] = $('xse-' + k);
@@ -326,10 +326,6 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   // 垂直同步：开 = 引擎 Present 不带撕裂标志（allowTearing=false）。输出帧率的上限始终是屏幕刷新率。
   bindToggle(E['sw-vsync'], function () { return state.vsync; }, function (v) {
     state.vsync = v; send({ allowTearing: !v }); renderMenu();
-  });
-  // AI 插帧（实验）：worker 进程按帧对补一帧替代着色器拍。运行库/模型缺失或超时自动回退。
-  bindToggle(E['sw-ai'], function () { return state.aiInterp; }, function (v) {
-    state.aiInterp = v; send({ aiInterp: v }); renderMenu();
   });
   // HDR 输出：显示器 HDR 模式下 SDR→PQ 反色调映射呈现；引擎按能力如实降级
   bindToggle(E['sw-hdr'], function () { return state.hdrOutput; }, function (v) {
@@ -493,7 +489,6 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   }
   function renderMenu() {
     markToggle(E['sw-interp'], state.interp);
-    markToggle(E['sw-ai'], state.aiInterp);
     markToggle(E['sw-hdr'], state.hdrOutput);
     markToggle(E['sw-sharp'], state.sharpen);
     markToggle(E['sw-vsync'], state.vsync);
@@ -635,13 +630,6 @@ export function drawerScript(opts: DrawerOptions = {}): string {
     var gpu = shortGpu(caps.gpu);
     E['status'].textContent = (gpu ? gpu + ' · ' : '') + st.text;
     E['status'].title = st.title || '';
-    // AI 插帧状态（高级选项行的 tag）：只在有话可说时出现（加载中/回退），ready 不打扰
-    var aiTag = '';
-    if (state.aiInterp) {
-      var aiSt = Math.round(num((live.t || {}).aiState));
-      aiTag = aiSt === 2 ? '工作中' : (aiSt === 1 ? '加载中…' : (aiSt === 3 ? '不可用，已回退' : ''));
-    }
-    if (E['ai-state']) E['ai-state'].textContent = aiTag;
     // HDR 输出状态：开了才有话（工作中/显示器不支持），关着不打扰
     var hdrTag = '';
     if (state.hdrOutput) {
@@ -741,7 +729,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
   // ---- Host 回灌 ----
   window.__xsSetConfig = function (cfg) {
     var keys = ['interp', 'enhance', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
-                'splitCompare', 'interpMultiplier', 'vsrScale', 'recordFrames', 'aiInterp', 'toneLevel',
+                'splitCompare', 'interpMultiplier', 'vsrScale', 'recordFrames', 'toneLevel',
                 'hdrOutput'];
     for (var i = 0; i < keys.length; ++i) if (keys[i] in cfg) state[keys[i]] = cfg[keys[i]];
     if (typeof cfg.allowTearing === 'boolean') state.vsync = !cfg.allowTearing;
@@ -912,7 +900,7 @@ function menuHtml(): string {
   <span class="lnk" id="xse-upd-act" role="button" tabindex="0">检查更新</span>
   <span class="lnk" id="xse-upd-ignore" role="button" tabindex="0">忽略</span>
 </div>
-<div class="adv" id="xse-adv-toggle" data-hint="不常动的设置。">高级选项<i class="chev"></i><span class="adv-n">9 项</span></div>
+<div class="adv" id="xse-adv-toggle" data-hint="不常动的设置。">高级选项<i class="chev"></i><span class="adv-n">8 项</span></div>
 <div class="sec adv-body" id="xse-adv-body">
   <div class="row wide" data-hint="每张原始画面最多补几张。「自动」是一直补到屏幕刷新率。输出帧率的上限就是屏幕刷新率，倍数再高也超不过它；调低反而会让画面重复。"><span class="lb">插帧倍数</span>
     <span class="seg n4" id="xse-seg-mult">${segMult}</span></div>
@@ -920,8 +908,6 @@ function menuHtml(): string {
     <div class="sl" id="xse-sl-uiprot" role="slider" tabindex="0" aria-label="界面清晰保护"><b></b><i></i></div><span class="val" id="xse-v-uiprot">75%</span></div>
   <div class="row wide" data-hint="先把画面缩小再放大，让边缘更锐。效果因游戏而异，也可能更糊。"><span class="lb">清晰度重建<em>实验</em></span>
     <span class="seg n4" id="xse-seg-vsr">${segVsr}</span></div>
-  <div class="row" id="xse-row-ai" data-hint="用 AI 模型给每对画面补一帧，细节比传统插帧准。首次开启要加载模型（几十秒）；运行库缺失或超时会自动回退到普通插帧，并在这里显示状态。"><span class="lb">AI 插帧<em>实验</em></span>
-    <span class="tag" id="xse-ai-state"></span><span class="tg" id="xse-sw-ai" role="switch" tabindex="0" aria-label="AI 插帧"></span></div>
   <div class="row wide" id="xse-row-tone" data-hint="让画面更透、更艳、高光更亮（不改变游戏本身的光影，只是调观感）。过头会假，不喜欢就退档或关。"><span class="lb">影调增强<em>实验</em></span>
     <span class="seg n4" id="xse-seg-tone">${segTone}</span></div>
   <div class="row" id="xse-row-hdr" data-hint="显示器支持 HDR 且 Windows 已开 HDR 时，把串流画面反向映射成真 HDR：高光真实变亮。显示器不支持或未开 HDR 时开关无效，这里会显示原因。"><span class="lb">HDR 输出<em>实验</em></span>

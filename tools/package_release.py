@@ -40,8 +40,6 @@ sys.stderr.reconfigure(encoding="utf-8")
 ROOT = Path(__file__).resolve().parent.parent
 APP_DIR = ROOT / "app"
 APP_EXCLUDES = {"status_probe.mjs", "update_cli.mjs"}
-AI_WORKER_SRC = ROOT / "engine" / "ai_worker" / "trt_worker.py"
-AI_REBUILD_SRC = ROOT / "engine" / "ai" / "rebuild_plan.py"
 
 STANDARD_REQUIRED = {
     "xflow.exe",
@@ -143,12 +141,6 @@ def stage_standard(version: str, engine: Path, launcher: Path, node_exe: Path,
     copy_file(ROOT / "LICENSE", stage / "LICENSE")
     copy_file(ROOT / "THIRD_PARTY_NOTICES.md", stage / "THIRD_PARTY_NOTICES.md")
     write_text_lf(stage / "VERSION.txt", version + "\n")
-
-    # AI 插帧（自 v1.0.0.1 起）：只随包发两个小脚本（worker + 换卡重编），模型不进包——
-    # ONNX 作为 release 单独附件下载，plan 由用户按自己 GPU 编译（ai/rebuild_plan.py）。
-    # 引擎在 aiInterp 开启且 ai/worker/trt_worker.py 或 plan 缺失时自动回退，不影响其他功能。
-    copy_file(AI_WORKER_SRC, stage / "ai" / "worker" / "trt_worker.py")
-    copy_file(AI_REBUILD_SRC, stage / "ai" / "rebuild_plan.py")
 
     # README 里的界面截图是本地相对路径；随包带上，离线也能看。
     assets_dir = ROOT / "docs" / "assets"
@@ -290,16 +282,9 @@ def verify_zip(path: Path, version: str, full: bool) -> None:
         missing = sorted(STANDARD_REQUIRED - seen)
         if missing:
             fail(f"{path.name}: 缺少 {missing}")
-        # AI 随包（自 v1.0.0.1 起）：只有两个小脚本；模型（plan/onnx）一律不进包，
-        # ONNX 走 release 单独附件，plan 由用户按自己 GPU 编译
-        ai_entries = [n for n in seen if n.startswith("ai/")]
-        if ai_entries:
-            required_ai = ["ai/worker/trt_worker.py", "ai/rebuild_plan.py"]
-            for req in required_ai:
-                if req not in seen:
-                    fail(f"{path.name}: ai/ 存在但缺少 {req}")
-            if any(n.startswith("ai/model/") for n in ai_entries):
-                fail(f"{path.name}: ai/model/ 不应存在（模型不随包，ONNX 走 release 附件）")
+        # AI 插帧已下线：ai/ 目录不再随包（老安装里的由更新器在替换时清掉）
+        if any(n.startswith("ai/") for n in seen):
+            fail(f"{path.name}: 不应再有 ai/ 条目（AI 插帧已删除）")
         if full:
             if "XStreaming/XStreaming.exe" not in seen:
                 fail(f"{path.name}: 完整包缺少 XStreaming/XStreaming.exe")

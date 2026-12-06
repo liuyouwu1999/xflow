@@ -29,7 +29,6 @@ export interface EngineConfig {
   splitCompare: number; // 0..1 分屏对比
   interpMultiplier: number; // 0=自动 2/3/4 每帧对插帧上限
   vsrScale: number; // 50..95 VSR 重建实验；100=关
-  aiInterp: boolean; // AI 插帧（R2 实验，默认关；失败自动回退）
   toneLevel: number; // 影调增强（E6 实验）：0=关 1..3=轻/中/强
   hdrOutput: boolean; // HDR 输出（HDR-M1）：显示器 HDR 模式才生效；默认关
   recordFrames: boolean;
@@ -54,7 +53,6 @@ export const DEFAULT_CONFIG: EngineConfig = {
   splitCompare: 0.0,
   interpMultiplier: 0,
   vsrScale: 100,
-  aiInterp: true, // M3 盲选（2026-11-29 用户弱偏好 AI）后默认开；失败自动回退
   toneLevel: 0,
   hdrOutput: false,
   recordFrames: false,
@@ -112,7 +110,6 @@ export function mergeConfig(base: EngineConfig, patch: Partial<EngineConfig>): E
   if (typeof patch.vsrScale === 'number' && Number.isFinite(patch.vsrScale)) {
     out.vsrScale = clamp(Math.round(patch.vsrScale), 50, 100);
   }
-  if (typeof patch.aiInterp === 'boolean') out.aiInterp = patch.aiInterp;
   if (typeof patch.toneLevel === 'number' && Number.isFinite(patch.toneLevel)) {
     out.toneLevel = clamp(Math.round(patch.toneLevel), 0, 3);
   }

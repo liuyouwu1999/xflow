@@ -23,9 +23,6 @@ inline constexpr const char* kTelemetryKeys[] = {
     // 2026-11-29：真实输出帧率拆解（见 telemetry.h Counters）
     "presentFps", "repeatFps", "stampWaits", "holdTicks", "passTicks", "noComposeTicks", "capTicks",
     "extrapTicks",
-    // 2026-11-29：AI 插帧（R2，aiInterp 配置键；见 docs AI 立项书）
-    "aiState", "aiTicks", "aiLost", "aiSaturated", "aiTimeouts", "aiRestarts",
-    "aiRtMs", "aiInferMs",
     // 2026-11-30：HDR 输出（HDR-M1；0=关 1=激活 2=显示器不支持/未开 HDR）
     "hdrState",
     // 2026-11-30：对比原画执行计数（splitTicks=普通拍；splitLateTicks=低延迟外推拍——
@@ -61,7 +58,6 @@ inline constexpr const char* kConfigKeys[] = {
     "uiProtection", "splitCompare", "interpMultiplier", "vsrScale",
     "recordFrames", "recordPath", "frameLog",
     "gpuTiming", // 实验键：false = 不做 GPU 耗时采样（查询环已线程安全，一般不用动）
-    "aiInterp",  // AI 插帧（R2 实验，默认关）：worker 进程补帧，失败自动回退着色器
     "toneLevel", // 影调增强（E6 实验）：0=关 1..3=轻/中/强（对比+饱和+高光）
     "hdrOutput", // HDR 输出（HDR-M1 实验）：显示器 HDR 模式下 SDR→PQ 反色调映射呈现
 };

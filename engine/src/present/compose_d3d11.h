@@ -34,8 +34,6 @@
 
 // synth 字节码由构建链生成（build/<cfg>/shaders/synth.h，-I 提供；fxc cs_5_0 DXBC）
 #include <shaders/synth.h>
-// easu 字节码：AI 拍的上采样（合成输出替代路径，见 submitAiFrame）
-#include <shaders/easu.h>
 
 // mingw 头缺失的 D3D11 常量（与官方 d3d11.h 一致）
 #ifndef D3D11_ASYNC_GETDATA_DONOTWAIT
@@ -244,133 +242,6 @@ public:
         return val;
     }
 
-    // ---- AI 拍（R2：worker 推理结果经 UpdateSubresource 进 aiTex，EASU 上采样直写 outTex）----
-    // aiW×aiH 固定工作尺寸（960×512，与 worker 的 plan 一致）；src 全尺寸在常量里给出。
-    bool initAi(UINT aiW, UINT aiH)
-    {
-        // 管线尺寸重建会重复调用：先释放上一套（CS/常量缓冲/纹理）
-        safeRelease(aiSrv_);
-        safeRelease(aiTex_);
-        safeRelease(aiCbuf_);
-        safeRelease(csEasu_);
-        aiReady_ = false;
-        aiW_ = aiW;
-        aiH_ = aiH;
-        {
-            const HRESULT hr = device_->CreateComputeShader(xs::shaders::easu,
-                                                            xs::shaders::easu_len, nullptr,
-                                                            &csEasu_);
-            if (FAILED(hr)) {
-                logLine("compose11: ai easu CS create failed hr=0x%08lX", (unsigned long)hr);
-                return false;
-            }
-        }
-        {
-            D3D11_BUFFER_DESC bd{};
-            bd.ByteWidth = 80; // easu 5×float4
-            bd.Usage = D3D11_USAGE_DYNAMIC;
-            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            if (FAILED(device_->CreateBuffer(&bd, nullptr, &aiCbuf_))) {
-                logLine("compose11: ai cbuf create failed");
-                return false;
-            }
-        }
-        {
-            D3D11_TEXTURE2D_DESC d{};
-            d.Width = aiW;
-            d.Height = aiH;
-            d.MipLevels = 1;
-            d.ArraySize = 1;
-            d.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-            d.SampleDesc.Count = 1;
-            d.Usage = D3D11_USAGE_DEFAULT;
-            d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            if (FAILED(device_->CreateTexture2D(&d, nullptr, &aiTex_))) {
-                logLine("compose11: aiTex create failed");
-                return false;
-            }
-            D3D11_SHADER_RESOURCE_VIEW_DESC sd{};
-            sd.Format = d.Format;
-            sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
-            sd.Texture2D.MipLevels = 1;
-            if (FAILED(device_->CreateShaderResourceView(aiTex_, &sd, &aiSrv_))) {
-                logLine("compose11: aiSrv create failed");
-                return false;
-            }
-        }
-        aiReady_ = true;
-        return true;
-    }
-
-    // AI 拍提交：worker 结果（BGRA8 aiW×aiH，行紧排）→ aiTex → EASU → outUav。
-    // 返回 signal 的 fence 值（0 = 拒绝，本拍退直通/着色器由调用侧决定）。
-    // 调用侧 = 呈现线程（ctxSeq_ 持有中），与 submitFrame 同一上下文 FIFO。
-    uint64_t submitAiFrame(const void* shmResult)
-    {
-        if (!aiReady_ || !outUav_) return 0;
-        ID3D11DeviceContext* ctx = nullptr;
-        device_->GetImmediateContext(&ctx);
-        // worker 写完共享内存才发布（CPU 内存序），UpdateSubresource 直接吃指针
-        ctx->UpdateSubresource(aiTex_, 0, nullptr, shmResult, aiW_ * 4, 0);
-        {
-            // EASU 常量 = 官方 FsrEasuCon 宿主版（vsr.h 同式，输入=aiTex，输出=outTex）
-            D3D11_MAPPED_SUBRESOURCE m{};
-            if (SUCCEEDED(ctx->Map(aiCbuf_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
-                float* c = static_cast<float*>(m.pData);
-                const float invX = 1.0f / float(aiW_), invY = 1.0f / float(aiH_);
-                c[0] = float(aiW_) / float(w_);
-                c[1] = float(aiH_) / float(h_);
-                c[2] = 0.5f * float(aiW_) / float(w_) - 0.5f;
-                c[3] = 0.5f * float(aiH_) / float(h_) - 0.5f;
-                c[4] = invX;
-                c[5] = invY;
-                c[6] = invX;
-                c[7] = -invY;
-                c[8] = -invX;
-                c[9] = 2.0f * invY;
-                c[10] = invX;
-                c[11] = 2.0f * invY;
-                c[12] = 0.0f;
-                c[13] = 4.0f * invY;
-                c[14] = 0.0f;
-                c[15] = 0.0f;
-                c[16] = float(w_);
-                c[17] = float(h_);
-                c[18] = float(aiW_);
-                c[19] = float(aiH_);
-                ctx->Unmap(aiCbuf_, 0);
-            }
-        }
-        ctx->CSSetShader(csEasu_, nullptr, 0);
-        ID3D11Buffer* cb = aiCbuf_;
-        ctx->CSSetConstantBuffers(0, 1, &cb);
-        ctx->CSSetShaderResources(0, 1, &aiSrv_);
-        ctx->CSSetUnorderedAccessViews(0, 1, &outUav_, nullptr);
-        ctx->Dispatch(UINT((w_ + 7) / 8), UINT((h_ + 7) / 8), 1);
-        ID3D11ShaderResourceView* nullSrv = nullptr;
-        ID3D11UnorderedAccessView* nullUav = nullptr;
-        ctx->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
-        ctx->CSSetShaderResources(0, 1, &nullSrv);
-        ctx->CSSetShader(nullptr, nullptr, 0);
-
-        // 完成边同 submitFrame（呈现侧等该值后拷 outTex）
-        ID3D11DeviceContext4* ctx4 = nullptr;
-        ctx->QueryInterface(IID_PPV_ARGS(&ctx4));
-        const uint64_t val = ++fenceVal_;
-        if (ctx4) {
-            ctx4->Signal(fence_, val);
-            ctx4->Release();
-        }
-        ctx->Flush();
-        ctx->Release();
-        return val;
-    }
-
-    bool aiReady() const { return aiReady_; }
-    UINT aiW() const { return aiW_; }
-    UINT aiH() const { return aiH_; }
-
     // 等合成围栏追平（拆引擎前调用；上限 maxMs）。返回是否追平。
     bool waitIdle(uint32_t maxMs) const
     {
@@ -402,11 +273,6 @@ public:
         safeRelease(sampler_);
         safeRelease(cs_);
         safeRelease(cbuf_);
-        safeRelease(aiSrv_);
-        safeRelease(aiTex_);
-        safeRelease(aiCbuf_);
-        safeRelease(csEasu_);
-        aiReady_ = false;
         timer_.destroy();
         device_ = nullptr;
     }
@@ -439,13 +305,6 @@ private:
     ID3D11ShaderResourceView* flowSrv_[4] = {};
     bool slotBound_ = false;
     bool flowBound_[4] = {};
-    // AI 拍（R2）：结果纹理 + EASU 上采样（initAi 装配；submitAiFrame 用）
-    UINT aiW_ = 0, aiH_ = 0;
-    bool aiReady_ = false;
-    ID3D11ComputeShader* csEasu_ = nullptr;
-    ID3D11Buffer* aiCbuf_ = nullptr;
-    ID3D11Texture2D* aiTex_ = nullptr;
-    ID3D11ShaderResourceView* aiSrv_ = nullptr;
     present::GpuTimer timer_; // GPU 耗时（预建查询环，只在上下文归属线程用）
     static constexpr ID3D11ShaderResourceView* kNullSrvs[12] = {};
 };

@@ -167,9 +167,9 @@ try {
   assert.equal(L.advOpen, 'block', '高级选项展开');
   assert.equal(L.detailOpen, 'block', '监控「详细」展开');
   assert.deepEqual(L.labels.slice(0, 5), ['插帧', '画面效果', '垂直同步', '锐化', '强度'], '常用项的名字与顺序（低延迟模式已删除）');
-  assert.equal(L.labels.length, 15, '常用 6 行（锐化与强度算一项，低延迟已删）+ 高级 9 行');
+  assert.equal(L.labels.length, 14, '常用 6 行（锐化与强度算一项，低延迟已删）+ 高级 8 行（AI 插帧已删）');
   assert.ok(L.labels.includes('HDR 输出实验'), '高级选项里有 HDR 输出行');
-  assert.ok(L.labels.includes('AI 插帧实验'), '高级选项里有 AI 插帧行（em 角标并入 textContent）');
+  assert.ok(!L.labels.some((l) => l.includes('AI 插帧')), 'AI 插帧已删除，菜单里不再有这一行');
   assert.ok(L.labels.includes('影调增强实验'), '高级选项里有影调增强行');
   console.log('pass layout invariants', JSON.stringify({ menu: L.menu, entry: L.entry }));
 
@@ -327,14 +327,10 @@ try {
   assert.deepEqual(await last('toneLevel'), { toneLevel: 0 }, '影调增强「关」');
   await segClick('xse-seg-buffer', 'balanced');
   assert.deepEqual(await last('_linkMode'), { _linkMode: 'balanced' }, '网络缓冲「标准」');
-  // AI 插帧（R2）：M3 盲选（2026-11-29 用户弱偏好 AI）后默认开；关 = 发 aiInterp=false
-  assert.equal(await ev<boolean>(`document.getElementById('xse-sw-ai').classList.contains('on')`), true, 'AI 插帧默认开');
-  await click('xse-sw-ai');
-  assert.deepEqual(await last('aiInterp'), { aiInterp: false }, 'AI 插帧关');
-  await ev(`window.__xsSetConfig({ aiInterp: false })`);
-  assert.equal(await ev<boolean>(`document.getElementById('xse-sw-ai').classList.contains('on')`), false, '回灌 aiInterp=false → 开关灭');
-  await click('xse-sw-ai');
-  assert.deepEqual(await last('aiInterp'), { aiInterp: true }, 'AI 插帧开（恢复默认）');
+  // AI 插帧已删除：开关元素不存在，回灌旧偏好里的 aiInterp 也不会下发引擎
+  assert.equal(await ev<boolean>(`document.getElementById('xse-sw-ai') === null`), true, 'AI 插帧开关已删除');
+  await ev(`window.__xsSetConfig({ aiInterp: true })`);
+  assert.equal(await sentHas({ aiInterp: true }), false, '回灌 aiInterp 不下发引擎');
   // HDR 输出（HDR-M1）：默认关；开 = 发 hdrOutput=true；回灌如实
   assert.equal(await ev<boolean>(`document.getElementById('xse-sw-hdr').classList.contains('on')`), false, 'HDR 输出默认关');
   await click('xse-sw-hdr');

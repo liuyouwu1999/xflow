@@ -6,11 +6,12 @@
 // grid-4 cell. Full-res luma/diff use 2x2 samples at the cell corner (1/16
 // pixel sampling - judgment-grade statistics, not pixel-exact).
 //
-// Outputs (RWStructuredBuffer<uint>, 16 words):
+// Outputs (RWStructuredBuffer<uint>, 18 words):
 //   0 cellCount           1 sumAbsV q8.8       2 zeroCount      3 sumVx q8.8 (int)
 //   4 sumVy q8.8 (int)    5 Sxx q16.4          6 Syy q16.4      7 Sxy q16.4 (int)
 //   8 costHighCount       9 occlusionCount     10 sumDiff q4.20 11 strongGroups
 //  12 maxLuma q16.16      13 groupCount        14 sampledPixels 15 maxAbsV q16.4
+//  16 sumLumaPrev q8.8   17 sumLumaCur q8.8   (per-thread means summed; scene-cut gain term)
 //
 // NOTE: ASCII-only (dxc/fxc fail on non-ASCII comments under some codepages).
 
@@ -30,6 +31,8 @@ cbuffer Params : register(b0)
 
 groupshared uint gsLuma[64];
 groupshared uint gsDiff[64];
+groupshared uint gsSumA[64]; // per-thread mean luma of A, q8.8 (scene-cut gain term)
+groupshared uint gsSumB[64]; // per-thread mean luma of B, q8.8
 
 float luma(float4 c)
 {
@@ -77,9 +80,11 @@ void main(uint3 dtid : SV_DispatchThreadID, uint gtid : SV_GroupIndex,
         const uint cost = gCost.Load(int3(int2(gx, gy), 0));
         if (cost > gConf.x) InterlockedAdd(gOut[8], 1);
 
-        // 2x2 full-res samples at the cell corner (luma diff / max luma)
+        // 2x2 full-res samples at the cell corner (luma diff / max luma / luma means)
         float diffAcc = 0.0;
         float lumaMax = 0.0;
+        float lumaSumA = 0.0;
+        float lumaSumB = 0.0;
         [unroll]
         for (int sy = 0; sy < 2; ++sy) {
             [unroll]
@@ -91,31 +96,44 @@ void main(uint3 dtid : SV_DispatchThreadID, uint gtid : SV_GroupIndex,
                     const float la = luma(a);
                     const float lb = luma(b);
                     diffAcc += abs(la - lb);
+                    lumaSumA += la;
+                    lumaSumB += lb;
                     lumaMax = max(lumaMax, lb);
                 }
             }
         }
         gsDiff[gtid] = uint(diffAcc * 0.25 * 1048576.0); // per-thread mean, q4.20
         gsLuma[gtid] = uint(lumaMax * 65536.0);
+        gsSumA[gtid] = uint(lumaSumA * 0.25 * 256.0 + 0.5); // per-thread mean, q8.8
+        gsSumB[gtid] = uint(lumaSumB * 0.25 * 256.0 + 0.5);
     } else {
         gsDiff[gtid] = 0;
         gsLuma[gtid] = 0;
+        gsSumA[gtid] = 0;
+        gsSumB[gtid] = 0;
     }
 
     GroupMemoryBarrierWithGroupSync();
 
-    // Group reduction (first thread): strong-group diff, group count, max luma
+    // Group reduction (first thread): strong-group diff, group count, max luma, luma sums
     if (gtid == 0) {
         uint diffSum = 0;
         uint lumaMax = 0;
+        uint sumA = 0;
+        uint sumB = 0;
         [unroll]
         for (int i = 0; i < 64; ++i) {
             diffSum += gsDiff[i];
             lumaMax = max(lumaMax, gsLuma[i]);
+            sumA += gsSumA[i];
+            sumB += gsSumB[i];
         }
         const uint groupMean = diffSum / 64;
         InterlockedAdd(gOut[10], diffSum);
         InterlockedMax(gOut[12], lumaMax);
+        // Per-thread mean <= 1.0 -> 256 per thread: 8K-sized grids stay far below 2^32
+        InterlockedAdd(gOut[16], sumA);
+        InterlockedAdd(gOut[17], sumB);
         if (groupMean > gConf.y) InterlockedAdd(gOut[11], 1);
         InterlockedAdd(gOut[13], 1);
         InterlockedAdd(gOut[14], 64);

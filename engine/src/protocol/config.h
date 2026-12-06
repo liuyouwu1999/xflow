@@ -40,8 +40,6 @@ struct Config {
     double vsrScale = 100.0;      // VSR 重建实验：工作分辨率 %（50..95 生效；100=关）
     int toneLevel = 0;            // 影调增强（E6）：0=关 1..3=轻/中/强（对比+饱和+高光）
     bool hdrOutput = false;       // HDR 输出（HDR-M1）：桌面在 HDR 模式才生效；默认关
-    bool aiInterp = false;        // AI 插帧（R2 实验）：worker 进程补帧替代 φ* 设计点着色器拍；
-                                  // 默认关（立项书 M3 盲选过了才允许改默认），失败自动回退
     bool recordFrames = false;
     std::string recordPath;
     bool frameLog = false;
@@ -121,8 +119,6 @@ inline Config mergeConfig(const Config& base, const json::Value& msg)
     if (v && v->isNum()) out.interpMultiplier = int(v->num);
     v = msg.find("vsrScale");
     if (v && v->isNum()) out.vsrScale = v->num;
-    v = msg.find("aiInterp");
-    if (v && v->isBool()) out.aiInterp = v->b;
     v = msg.find("toneLevel");
     if (v && v->isNum()) out.toneLevel = int(v->num);
     v = msg.find("hdrOutput");

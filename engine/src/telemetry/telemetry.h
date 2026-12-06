@@ -136,15 +136,6 @@ struct Counters {
     std::atomic<uint64_t> noComposeTicks{0};  // 该补而没补成（链路未就绪/提交被拒/引用认领失败）
     std::atomic<uint64_t> capTicks{0};        // 插帧上限（interpMultiplier）拦下的拍
     std::atomic<uint64_t> extrapTicks{0};     // 合成拍里的外推帧（下一帧晚到，沿 B 侧往前推）
-    // AI 插帧（R2；worker 状态机 0=off 1=starting 2=ready 3=failed，UI 照此显示）
-    std::atomic<uint64_t> aiState{0};
-    std::atomic<uint64_t> aiTicks{0};         // AI 帧真的替代了着色器合成的拍
-    std::atomic<uint64_t> aiLost{0};          // 结果发布后没被呈现消费（槽位复用被顶掉）
-    std::atomic<uint64_t> aiSaturated{0};     // 采集侧排队已满跳过的帧对
-    std::atomic<uint64_t> aiTimeouts{0};      // worker 结果超时
-    std::atomic<uint64_t> aiRestarts{0};      // worker 重启次数
-    std::atomic<int64_t> aiRtMsX10{0};        // 印章发布→结果发布 端到端 ms ×10
-    std::atomic<int64_t> aiInferMsX10{0};     // worker 回写的单次推理 ms ×10
     std::atomic<uint64_t> hdrState{0};        // HDR 输出状态：0=关 1=激活 2=显示器不支持/未开
     std::atomic<uint64_t> splitTicks{0};      // 对比原画左带拷贝执行的拍
     std::atomic<uint64_t> splitLateTicks{0};  // 其中低延迟外推拍的次数（P1 判定用）
@@ -237,15 +228,6 @@ inline json::Value buildMessage(Counters& c)
     m.set("noComposeTicks", json::Value::makeNum(double(c.noComposeTicks.load(std::memory_order_relaxed))));
     m.set("capTicks", json::Value::makeNum(double(c.capTicks.load(std::memory_order_relaxed))));
     m.set("extrapTicks", json::Value::makeNum(double(c.extrapTicks.load(std::memory_order_relaxed))));
-    // AI 插帧（R2）
-    m.set("aiState", json::Value::makeNum(double(c.aiState.load(std::memory_order_relaxed))));
-    m.set("aiTicks", json::Value::makeNum(double(c.aiTicks.load(std::memory_order_relaxed))));
-    m.set("aiLost", json::Value::makeNum(double(c.aiLost.load(std::memory_order_relaxed))));
-    m.set("aiSaturated", json::Value::makeNum(double(c.aiSaturated.load(std::memory_order_relaxed))));
-    m.set("aiTimeouts", json::Value::makeNum(double(c.aiTimeouts.load(std::memory_order_relaxed))));
-    m.set("aiRestarts", json::Value::makeNum(double(c.aiRestarts.load(std::memory_order_relaxed))));
-    m.set("aiRtMs", json::Value::makeNum(double(c.aiRtMsX10.load(std::memory_order_relaxed)) / 10.0));
-    m.set("aiInferMs", json::Value::makeNum(double(c.aiInferMsX10.load(std::memory_order_relaxed)) / 10.0));
     m.set("hdrState", json::Value::makeNum(double(c.hdrState.load(std::memory_order_relaxed))));
     m.set("splitTicks", json::Value::makeNum(double(c.splitTicks.load(std::memory_order_relaxed))));
     m.set("splitLateTicks", json::Value::makeNum(double(c.splitLateTicks.load(std::memory_order_relaxed))));

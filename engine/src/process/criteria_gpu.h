@@ -1,5 +1,5 @@
 // 判据 GPU 测量 pass（M3.2）：每帧对一次 compute dispatch，产出 FrameStats
-// 充分统计量（16 words），CPU 侧换算后喂 criteria.h 状态机（附录 B）。
+// 充分统计量（18 words），CPU 侧换算后喂 criteria.h 状态机（附录 B）。
 //
 // 与活循环的协同（偏差 #3 后全部在采集设备 immediate context 上）：
 //   NVOFA execute → 判据 dispatch（读槽/流/cost，同上下文 FIFO 保证数据就绪）
@@ -41,7 +41,7 @@ public:
     CriteriaEngine(const CriteriaEngine&) = delete;
     CriteriaEngine& operator=(const CriteriaEngine&) = delete;
 
-    static constexpr int kWords = 16;
+    static constexpr int kWords = 18;
 
     // 一个判据结果所属的帧对（dispatchPair 传入，pollStats 原样带回）
     struct SlotMeta {
@@ -276,6 +276,11 @@ public:
         out.meanDiff = float(w[10]) / 1048576.0f / sampled;
         out.strongTileRatio = float(w[11]) / float(w[13] ? w[13] : 1);
         out.maxLuma = float(w[12]) / 65536.0f;
+        // 两帧各自的亮度均值：着色器写的是每线程均值（q8.8）之和，w[14] 是线程数
+        //（每组记 64）——与 meanDiff 同一个分母、同一套边缘零贡献口径
+        const float meanLumaA = float(w[16]) / 256.0f / sampled;
+        const float meanLumaB = float(w[17]) / 256.0f / sampled;
+        out.meanLumaDelta = meanLumaB - meanLumaA;
         out.statsReady = true;
 
         // 杂乱度 = λ2/(λ1+λ2)：中心化二阶矩的特征值（充分统计 CPU 侧拟合）

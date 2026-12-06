@@ -19,7 +19,7 @@ A Windows tool that enhances XStreaming game streams in real time: frame interpo
 
 English | <a href="README.md">简体中文</a>
 
-Current release: **v1.0.0.2**. Configuration and behavior may still change.
+Current release: **v1.0.0.3**. Configuration and behavior may still change.
 
 > **Unofficial notice**: this is an independent community tool, not affiliated with Microsoft, Xbox, NVIDIA, or AMD, and not an official part of XStreaming (Geocld/XStreamingDesktop). The streaming service itself is unaffected. Use at your own risk.
 
@@ -94,23 +94,7 @@ Interface & controls:
 
 Experimental features (off by default, results vary by game):
 
-- AI frame interpolation, VSR spatial reconstruction (EASU), tone enhancement, HDR output
-
-### AI frame interpolation (experimental)
-
-- The package bundles the AI scripts (`ai/` directory) but not the model — a TensorRT plan is large and GPU-architecture-specific. The ONNX model is provided as a separate asset on the release page (`rife_v46.onnx`, Practical-RIFE v4.6, MIT).
-- Three steps to opt in:
-
-  1. Download `rife_v46.onnx` from the release page and put it into `ai/model/` under the install directory;
-  2. Install the one-time dependencies (needed for both compiling and running):
-
-     ```
-     pip install tensorrt-cu12-bindings tensorrt_cu12_libs nvidia-cuda-runtime nvidia-cuda-nvrtc cupy --extra-index-url https://pypi.nvidia.com
-     ```
-
-  3. Build the plan into `ai/model/`: `python ai/rebuild_plan.py` (takes 1–10 minutes).
-
-- Turn on AI interpolation in the panel; the first model load takes a few dozen seconds. A TensorRT plan is compiled per GPU architecture — after a GPU upgrade, just rerun step 3. Missing dependencies or inference timeouts fall back to the optical-flow shader interpolator automatically; the panel reports the status honestly and nothing else is affected.
+- VSR spatial reconstruction (EASU), tone enhancement, HDR output
 
 Without an NVIDIA RTX / NVOFA GPU: interpolation is unavailable; passthrough + sharpening still work, and the panel explains why.
 

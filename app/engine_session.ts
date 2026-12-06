@@ -58,13 +58,13 @@ export interface EngineSessionOptions {
 // 引擎配置里会随面板操作变化的标量键（excludeRects 镂空不算：它变了不用回灌面板）
 const ENGINE_SCALARS = [
   'enabled', 'paused', 'interp', 'enhance', 'sharpen', 'sharpenStrength', 'sharpenLumaOnly', 'allowTearing',
-  'dedupSensitivity', 'uiProtection', 'splitCompare', 'interpMultiplier', 'vsrScale', 'aiInterp',
+  'dedupSensitivity', 'uiProtection', 'splitCompare', 'interpMultiplier', 'vsrScale',
   'toneLevel', 'hdrOutput', 'recordFrames', 'recordPath', 'frameLog', 'gpuTiming',
 ] as const;
 // 随改动落 localStorage 的引擎键
 const PREF_ENGINE_KEYS = [
   'interp', 'enhance', 'sharpen', 'sharpenStrength', 'dedupSensitivity', 'uiProtection',
-  'splitCompare', 'interpMultiplier', 'vsrScale', 'allowTearing', 'aiInterp', 'toneLevel',
+  'splitCompare', 'interpMultiplier', 'vsrScale', 'allowTearing', 'toneLevel',
   'hdrOutput',
 ] as const;
 
@@ -198,7 +198,6 @@ export class EngineSession {
             vsrScale: this.config.vsrScale,
             allowTearing: this.config.allowTearing,
             recordFrames: this.config.recordFrames,
-            aiInterp: this.config.aiInterp,
             toneLevel: this.config.toneLevel,
             hdrOutput: this.config.hdrOutput,
           })})`,
@@ -569,15 +568,7 @@ export class EngineSession {
           dupCount: t.dupCount,
           cutCount: t.cutCount,
           lowConfCount: t.lowConfCount,
-          // 2026-11-30 真机监控发现的漏配：AI/HDR/split 的新键没进投影，界面标签永远拿不到值
-          aiState: raw.aiState ?? 0,
-          aiTicks: raw.aiTicks ?? 0,
-          aiLost: raw.aiLost ?? 0,
-          aiSaturated: raw.aiSaturated ?? 0,
-          aiTimeouts: raw.aiTimeouts ?? 0,
-          aiRestarts: raw.aiRestarts ?? 0,
-          aiRtMs: raw.aiRtMs ?? 0,
-          aiInferMs: raw.aiInferMs ?? 0,
+          // 2026-11-30 真机监控发现的漏配：HDR/split 的新键没进投影，界面标签永远拿不到值
           hdrState: raw.hdrState ?? 0,
           splitTicks: raw.splitTicks ?? 0,
           splitLateTicks: raw.splitLateTicks ?? 0,
@@ -639,7 +630,6 @@ export class EngineSession {
     // 不能再下发引擎——config 默认 0，下一次保存偏好会把它覆盖愈合。
     if (typeof p.interpMultiplier === 'number') eng.interpMultiplier = p.interpMultiplier;
     if (typeof p.vsrScale === 'number') eng.vsrScale = p.vsrScale;
-    if (typeof p.aiInterp === 'boolean') eng.aiInterp = p.aiInterp; // AI 插帧（R2 实验）
     if (typeof p.toneLevel === 'number') eng.toneLevel = p.toneLevel; // 影调增强（E6 实验）
     if (typeof p.hdrOutput === 'boolean') eng.hdrOutput = p.hdrOutput; // HDR 输出（HDR-M1 实验）
     if (typeof p.allowTearing === 'boolean') eng.allowTearing = p.allowTearing; // 垂直同步开关
@@ -662,7 +652,6 @@ export class EngineSession {
           interpMultiplier: this.config.interpMultiplier,
           vsrScale: this.config.vsrScale,
           allowTearing: this.config.allowTearing,
-          aiInterp: this.config.aiInterp,
           toneLevel: this.config.toneLevel,
           hdrOutput: this.config.hdrOutput,
         })})`,

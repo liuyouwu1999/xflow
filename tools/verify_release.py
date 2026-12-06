@@ -70,8 +70,6 @@ def main() -> int:
     expected_assets = {
         f"xflow-{version}-win-x64.zip",
         f"xflow-{version}-win-x64-full.zip",
-        # AI 插帧模型（ONNX）：不随包，作为 release 单独附件提供（自 v1.0.0.1 起）
-        "rife_v46.onnx",
         f"SHA256SUMS-{version}.txt",
         "SHA256SUMS.txt",
     }
