@@ -35,6 +35,7 @@
 #include "common/crash_dump.h"
 #include "common/log.h"
 #include "common/mmcss.h"
+#include "common/nvvideo_enhance.h"
 #include "common/qpc.h"
 #include "present/overlay.h"
 #include "present/present_d3d11.h"
@@ -539,9 +540,10 @@ private:
     void emitReady(const char* reason) const
     {
         const bool live = pipelineLive_.load(std::memory_order_acquire);
+        const auto nv = nvvideo::readEnhanceSettings(); // 驱动 RTX 视频（VSR/HDR）设置，UI 只读展示
         protocol::Output::emit(protocol::readyMessage(
             /*interp=*/live, /*nvofa=*/live, /*crossAdapter=*/false, /*hdr=*/false, gpuName_,
-            driverVersion_, std::to_string(D3D11_SDK_VERSION), reason));
+            driverVersion_, std::to_string(D3D11_SDK_VERSION), reason, nv.first, nv.second));
     }
 
     bool makeFlowTextures(const std::shared_ptr<const capture::RingSpec>& spec)

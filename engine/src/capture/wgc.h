@@ -7,6 +7,7 @@
 #include <windows.h>
 #include <combaseapi.h>
 #include <d3d11.h>
+#include <dwmapi.h>
 #include <dxgi1_2.h>
 #include <winstring.h>
 #include <roapi.h>
@@ -171,6 +172,22 @@ public:
     // 尺寸变化时做 Recreate + sink.rebuild，之后继续排水。
     int drain(SharedRing& sink)
     {
+        // 最大化窗口的 WGC 锚点补偿（纵向）：WGC 把帧内容按「窗口矩形」的纵向原点填充
+        // ——挂在屏幕上方的不可见边框（8px）进入帧内，下方缺可见区对应的边。覆盖层按可
+        // 见边框（EFB）定位、帧 1:1 上屏 → 整幅画面纵向偏 8px，三个镂空（标题栏按钮/F7/
+        // F8）接缝处肉眼可见「叠层」（2026-12-10 真机实锤：帧转储 vs 窗口内容五区互相关
+        // dy=-8）。横向实测无偏移（dx≈-1，亚像素）——WGC 对最大化窗口的横向已经按可见
+        // 宽度合成，不再补偿（首版按几何把横向也裁了 8px，真机复测横向反向偏出，撤销）。
+        int offX = 0, offY = 0;
+        if (hwnd_ && IsZoomed(hwnd_)) {
+            RECT gwr{}, efb{};
+            if (GetWindowRect(hwnd_, &gwr) && SUCCEEDED(DwmGetWindowAttribute(
+                                                   hwnd_, DWMWA_EXTENDED_FRAME_BOUNDS, &efb,
+                                                   sizeof(efb)))) {
+                offY = efb.top - gwr.top;
+                if (offY < 0) offY = 0;
+            }
+        }
         int submitted = 0;
         while (true) {
             wgc::IDirect3D11CaptureFrame* frame = nullptr;
@@ -204,7 +221,7 @@ public:
                             ++tsOk_;
                             frameQpc = int64_t(double(ts.duration) * (Qpc::frequency() / 1e7));
                         }
-                        if (sink.submitFrame(tex, frameQpc)) ++submitted;
+                        if (sink.submitFrame(tex, frameQpc, offX, offY)) ++submitted;
                         tex->Release();
                     }
                     access->Release();

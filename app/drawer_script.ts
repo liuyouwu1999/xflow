@@ -212,6 +212,7 @@ export function drawerScript(opts: DrawerOptions = {}): string {
    'sl-sharp','v-sharp','sl-audio','v-audio','compare','rec','fs','reset','done','adv-toggle','adv-body',
    'upd','upd-text','upd-act','upd-ignore','upd-auto',
    'seg-mult','sl-uiprot','v-uiprot','seg-vsr','seg-buffer','sw-avunbind','turbo-state','sw-turbo','row-tone','seg-tone','row-hdr','sw-hdr','hdr-state',
+   'm-vsr',
    'm-dot','m-status','m-hz','m-fps','m-gen','m-bps','m-rtt','m-loss','m-res','m-lat','more-toggle','more','bars',
    'm-low','m-gap','m-brk','m-cap','m-proc','m-disp','m-wait','m-why','m-stall'].forEach(function (k) {
     E[k] = $('xse-' + k);
@@ -557,9 +558,26 @@ export function drawerScript(opts: DrawerOptions = {}): string {
     E['m-rtt'].textContent = net ? fmtMs(num(net.rttMs)) : '--';
     E['m-loss'].textContent = net && net.ok ? num(net.lossPct) + '% · ' + fmtMs(num(net.jitterMs)) : '--';
     var v = document.querySelector('video');
-    var res = v && v.videoWidth > 0 ? v.videoWidth + ' × ' + v.videoHeight
-      : (net && net.w > 0 ? net.w + ' × ' + net.h : '');
-    E['m-res'].textContent = res || '--';
+    var sw = v && v.videoWidth > 0 ? v.videoWidth : (net && net.w > 0 ? net.w : 0);
+    var sh = v && v.videoHeight > 0 ? v.videoHeight : (net && net.h > 0 ? net.h : 0);
+    var outW = Math.round(num(t.workW)), outH = Math.round(num(t.workH));
+    function shortRes(w, h) {
+      if (!w || !h) return '';
+      var known = { 720: '720p', 1080: '1080p', 1440: '1440p', 2160: '4K' };
+      return known[h] || (w + '×' + h);
+    }
+    var sFull = sw > 0 ? sw + ' × ' + sh : '';
+    var oTxt = outW > 0 ? shortRes(outW, outH) : '';
+    var sTxt = sw > 0 ? (oTxt ? shortRes(sw, sh) : sFull) : ''; // 只有源时用全尺寸（旧行为，放得下）
+    E['m-res'].textContent = (sTxt && oTxt) ? sTxt + ' → ' + oTxt : (sTxt || oTxt || '--');
+    E['m-res'].title = '源 = Xbox 发来的视频像素（协议上限 1080p）→ 输出 = 呈现画面的实际尺寸，全屏时就是显示器分辨率（'
+      + (outW > 0 ? outW + ' × ' + outH : '未就绪') + '）。'
+      + '驱动 VSR / 基座 FSR 改变的只是"源放大到输出"这一步的算法，不会改变输出分辨率';
+    var vsr = typeof caps.vsr === 'number' ? caps.vsr : -1;
+    E['m-vsr'].textContent = vsr < 0 ? '--' : (vsr === 0 ? '关' : vsr === 5 ? '开（自动）' : '开（' + vsr + ' 档）');
+    E['m-vsr'].title = 'NVIDIA 驱动里的 RTX 视频超分开关（控制面板 → 调整视频图像设置 → RTX 视频增强）'
+      + (typeof caps.vsrHdr === 'number' && caps.vsrHdr >= 0 ? '；驱动 RTX 视频 HDR：' + (caps.vsrHdr ? '开' : '关') : '')
+      + '。驱动没有提供应用内的实时生效查询——开了之后是否真的在处理，看画面锐度或面板里的状态栏；开关改动重启应用后刷新';
     var add = num(t.addedLatencyMs);
     E['m-lat'].textContent = ok ? (add > 0.05 ? '+' + fmtMs(add) : '0 毫秒') : '--';
     E['more'].classList.toggle('open', view.detail);
@@ -745,6 +763,8 @@ export function drawerScript(opts: DrawerOptions = {}): string {
     caps.reason = typeof r.reason === 'string' ? r.reason : '';
     if (r.gpu) caps.gpu = r.gpu;
     if (r.driver) caps.driver = r.driver;
+    if (typeof r.vsr === 'number') caps.vsr = r.vsr;
+    if (typeof r.vsrHdr === 'number') caps.vsrHdr = r.vsrHdr;
     if (r.interp) live.event = null;
     renderStatus();
   };
@@ -1058,6 +1078,7 @@ function monHtml(): string {
 <div class="kv"><span>网络延迟</span><b id="xse-m-rtt">--</b></div>
 <div class="kv"><span>丢包 · 抖动</span><b id="xse-m-loss">--</b></div>
 <div class="kv"><span>分辨率</span><b id="xse-m-res">--</b></div>
+<div class="kv"><span>驱动超分</span><b id="xse-m-vsr">--</b></div>
 <div class="kv"><span>插帧增加的延迟</span><b id="xse-m-lat">--</b></div>
 <div class="more" id="xse-more">
   <div class="kv"><span>1% Low</span><b id="xse-m-low">--</b></div>

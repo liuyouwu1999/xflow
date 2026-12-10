@@ -161,13 +161,17 @@ private:
 inline json::Value readyMessage(bool capsInterp, bool capsNvofa, bool capsCrossAdapter,
                                 bool capsHdr, const std::string& gpu,
                                 const std::string& driver, const std::string& apiVersion,
-                                const std::string& reason = "")
+                                const std::string& reason = "",
+                                int capsVsr = -1, int capsVsrHdr = -1)
 {
     json::Value caps = json::Value::makeObj();
     caps.set("interp", json::Value::makeBool(capsInterp));
     caps.set("nvofa", json::Value::makeBool(capsNvofa));
     caps.set("crossAdapter", json::Value::makeBool(capsCrossAdapter));
     caps.set("hdr", json::Value::makeBool(capsHdr));
+    // 驱动 RTX 视频设置（注册表只读）：-1 未知 0 关 1..4 质量档 5 自动/开
+    caps.set("vsr", json::Value::makeNum(capsVsr));
+    caps.set("vsrHdr", json::Value::makeNum(capsVsrHdr));
     json::Value m = json::Value::makeObj();
     m.set("type", json::Value::makeStr(xs::contract::kMessageTypes[0])); // "ready"
     m.set("caps", std::move(caps));

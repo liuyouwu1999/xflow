@@ -49,6 +49,7 @@ inline constexpr const char* kEventNames[] = {
 inline constexpr const char* kReadyFields[] = {
     "caps", "interp", "nvofa", "crossAdapter", "hdr",
     "gpu", "driver", "apiVersion", "reason",
+    "vsr", "vsrHdr", // 驱动 RTX 视频设置（注册表只读：-1 未知 0 关 1..4 档 5 自动/开）
 };
 
 // 附录 A.3 配置键（应用 → 引擎）

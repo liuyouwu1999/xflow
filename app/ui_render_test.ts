@@ -213,14 +213,14 @@ try {
   await tel({ streaming: false, paused: true, mode: 'off', srcFps: 0, outFps: 0, interpFps: 0, net: null, capReady: false });
   assert.equal(await text('xse-status'), '还没开始串流', '没在串流页');
   assert.equal(await entryClass(), 'off');
-  await ev(`window.__xsSetReady(${JSON.stringify({ interp: true, nvofa: true, gpu: 'NVIDIA GeForce RTX 4070 Ti', driver: '610.88' })})`);
+  await ev(`window.__xsSetReady(${JSON.stringify({ interp: true, nvofa: true, gpu: 'NVIDIA GeForce RTX 4070 Ti', driver: '610.88', vsr: 5, vsrHdr: 5 })})`);
   assert.equal(await text('xse-status'), 'RTX 4070 Ti · 还没开始串流');
   assert.equal(await entryClass(), 'off');
   assert.equal(await ev<string>(`getComputedStyle(document.getElementById('xs-f7')).display`), 'none', '不在串流页不显示监控');
   assert.equal(await ev<boolean>(`document.documentElement.classList.contains('xse-stream')`), false, '不在串流页：面板让开应用顶栏');
   await shot('1-home-idle');
   // 工作中
-  await tel({ paused: false });
+  await tel({ paused: false, workW: 2560, workH: 1440 });
   assert.equal(await text('xse-status'), 'RTX 4070 Ti · 插帧工作中，48 帧补到 144 帧');
   assert.equal(await entryClass(), 'ok');
   assert.equal(await text('xse-m-fps'), '48 → 144 帧');
@@ -229,7 +229,8 @@ try {
   assert.equal(await text('xse-m-rtt'), '3 毫秒');
   assert.equal(await text('xse-m-loss'), '0% · 2 毫秒');
   assert.equal(await text('xse-m-lat'), '+23.5 毫秒');
-  assert.equal(await text('xse-m-res'), '1920 × 1080', '没有 video 元素时用统计里的分辨率');
+  assert.equal(await text('xse-m-res'), '1080p → 1440p', '源 → 输出 分辨率链（标准高度用 p 记法）');
+  assert.equal(await text('xse-m-vsr'), '开（自动）', '驱动超分显示设置档（5=自动）');
   assert.equal(await text('xse-m-hz'), '144 Hz · 稳定', '刷新率与稳定性并在标题行');
   // 监控面板要紧凑（用户：占地面积太大），帧率波动图不点「详细」也要看得到（用户定案）
   const monLayout = JSON.parse(await ev<string>(`JSON.stringify((function () {

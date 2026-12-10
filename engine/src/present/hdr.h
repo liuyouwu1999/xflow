@@ -65,6 +65,7 @@ public:
 
     void ensureTemp(UINT w, UINT h)
     {
+        if (!device_) return; // 未 init 时绝不下探（2026-12-09：空 device_ CreateTexture2D 崩溃）
         if (tmp_ && w == w_ && h == h_) return;
         releaseTemps();
         D3D11_TEXTURE2D_DESC d{};
@@ -80,6 +81,30 @@ public:
             logLine("hdr: temp create failed");
             return;
         }
+        // PQ 中间纹理：后备缓冲没有 UAV 绑定位（CreateUAV E_INVALIDARG，rcas.h 同款实测
+        // 结论；2026-12-09 直接写后备缓冲导致 convert 每帧失败、整链 present=0）——
+        // 先写自有 R10 纹理再 CopyResource 回后备缓冲（rcas 的 temp+回拷方案）。
+        D3D11_TEXTURE2D_DESC p{};
+        p.MipLevels = 1;
+        p.ArraySize = 1;
+        p.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
+        p.SampleDesc.Count = 1;
+        p.Usage = D3D11_USAGE_DEFAULT;
+        p.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
+        p.Width = w;
+        p.Height = h;
+        if (FAILED(device_->CreateTexture2D(&p, nullptr, &pq_))) {
+            logLine("hdr: pq temp create failed");
+            return;
+        }
+        D3D11_UNORDERED_ACCESS_VIEW_DESC pud{};
+        pud.Format = p.Format;
+        pud.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
+        pud.Texture2D.MipSlice = 0;
+        if (FAILED(device_->CreateUnorderedAccessView(pq_, &pud, &pqUav_))) {
+            logLine("hdr: pq uav create failed");
+            return;
+        }
         w_ = w;
         h_ = h;
     }
@@ -87,23 +112,14 @@ public:
     ID3D11Texture2D* temp() { return tmp_; }
 
     // src（BGRA8 sRGB）→ dst（R10G10B10A2 PQ 后备缓冲）。srvFor 缓存 keyed by src 指针；
-    // dst 每帧写 UAV（后备缓冲随重建换对象，UAV 不缓存）。
+    // PQ 写进自有 pq_（后备缓冲无 UAV 绑定位），再整帧拷给 dst。
     bool convert(ID3D11DeviceContext* ctx, ID3D11Texture2D* src, ID3D11Texture2D* dst)
     {
-        if (!ready() || !src || !dst) return false;
+        if (!ready() || !src || !dst || !pq_ || !pqUav_) return false;
         D3D11_TEXTURE2D_DESC dd{};
         dst->GetDesc(&dd);
         ID3D11ShaderResourceView* srv = srvFor(src, dd.Format != DXGI_FORMAT_UNKNOWN ? dd.Format : DXGI_FORMAT_R10G10B10A2_UNORM);
         if (!srv) return false;
-        D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
-        ud.Format = DXGI_FORMAT_R10G10B10A2_UNORM;
-        ud.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
-        ud.Texture2D.MipSlice = 0;
-        ID3D11UnorderedAccessView* uav = nullptr;
-        if (FAILED(device_->CreateUnorderedAccessView(dst, &ud, &uav))) {
-            logLine("hdr: backbuffer uav create failed hr=0x%08lX", GetLastError());
-            return false;
-        }
         D3D11_MAPPED_SUBRESOURCE m{};
         if (SUCCEEDED(ctx->Map(cbuf_, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
             float* c = static_cast<float*>(m.pData);
@@ -117,6 +133,7 @@ public:
         ctx->CSSetShader(cs_, nullptr, 0);
         ctx->CSSetConstantBuffers(0, 1, &cb);
         ctx->CSSetShaderResources(0, 1, &srv);
+        ID3D11UnorderedAccessView* uav = pqUav_;
         ctx->CSSetUnorderedAccessViews(0, 1, &uav, nullptr);
         ctx->Dispatch((dd.Width + 7) / 8, (dd.Height + 7) / 8, 1);
         ID3D11UnorderedAccessView* nullUav = nullptr;
@@ -124,7 +141,7 @@ public:
         ctx->CSSetUnorderedAccessViews(0, 1, &nullUav, nullptr);
         ctx->CSSetShaderResources(0, 1, &nullSrv);
         ctx->CSSetShader(nullptr, nullptr, 0);
-        uav->Release();
+        ctx->CopyResource(dst, pq_); // PQ 中间帧 → 后备缓冲（无 UAV 绑定位，只能拷）
         return true;
     }
 
@@ -132,6 +149,8 @@ private:
     static constexpr int kSrcCache = 4;
     void releaseTemps()
     {
+        safeRelease(pqUav_);
+        safeRelease(pq_);
         safeRelease(tmp_);
         w_ = h_ = 0;
     }
@@ -163,6 +182,8 @@ private:
     ID3D11ComputeShader* cs_ = nullptr;
     ID3D11Buffer* cbuf_ = nullptr;
     ID3D11Texture2D* tmp_ = nullptr; // HDR 模式下锐化的落点（SDR 中间帧）
+    ID3D11Texture2D* pq_ = nullptr; // PQ 中间帧（后备缓冲无 UAV 绑定位，先写这里再拷）
+    ID3D11UnorderedAccessView* pqUav_ = nullptr;
     UINT w_ = 0, h_ = 0;
     ID3D11Texture2D* srvSrc_[kSrcCache] = {};
     ID3D11ShaderResourceView* srv_[kSrcCache] = {};

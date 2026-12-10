@@ -256,12 +256,23 @@ public:
     // src 必须为 BGRA8（WGC/DDA 均满足）；尺寸不匹配返回 false（重建由调用侧触发）。
     // captureQpc：帧的采集时间戳（QPC 域；0 = 源没给，用接收时刻）。同一轮排水里
     // 一起取到的多帧若都用"接收时刻"当时间，帧对跨度会塌成 0、φ 瞬间触顶。
-    bool submitFrame(ID3D11Texture2D* src, int64_t captureQpc = 0)
+    // offX/offY：源帧内容的读取偏移。最大化窗口的 WGC 帧以窗口矩形原点为锚——可见区
+    // 上/左的不可见边框进帧、右/下缺 ContentSize 对应的边——采集侧按 GWR→EFB 差裁回
+    // 可见区域；缺边用源帧最后可用行/列补齐（贴着任务栏的暗边，肉眼不可辨）。
+    // 零偏移保持整帧 CopyResource 原语义与严格尺寸门。
+    bool submitFrame(ID3D11Texture2D* src, int64_t captureQpc = 0, int offX = 0, int offY = 0)
     {
         D3D11_TEXTURE2D_DESC sd;
         src->GetDesc(&sd);
         std::shared_ptr<const RingSpec> spec = specSnapshot();
-        if (sd.Width != spec->width || sd.Height != spec->height) return false;
+        if (offX < 0 || offY < 0 || sd.Width <= UINT(offX) || sd.Height <= UINT(offY))
+            return false;
+        const UINT availW = sd.Width - UINT(offX);
+        const UINT availH = sd.Height - UINT(offY);
+        const bool exact = offX == 0 && offY == 0;
+        if (exact && (sd.Width != spec->width || sd.Height != spec->height)) return false;
+        if (availW < spec->width / 2 || availH < spec->height / 2)
+            return false; // 偏移吃掉大半帧 = 几何算错，宁可不提交（重建路径会重来）
 
         // 回收者轮询（非阻塞）：完成边 = {呈现围栏}（呈现线程持引用期间不会到这）
         ring_.pumpReclaim(reclaimFence_ ? reclaimFence_->GetCompletedValue() : 0, 0);
@@ -283,7 +294,25 @@ public:
             capLatP95Us_.store(int64_t(capLat_.p95()), std::memory_order_relaxed);
         }
         lastSubmitQpc_.store(captureQpc > 0 ? captureQpc : receipt, std::memory_order_relaxed);
-        ctx->CopyResource(tex_[t.slot], src);
+        if (exact) {
+            ctx->CopyResource(tex_[t.slot], src);
+        } else {
+            // 裁剪拷贝：可见区进槽，右/下缺边（源帧不含那部分屏幕）用最后可用行/列补齐。
+            // 先补列（右缘）、再补行（下缘、整行宽）——角上的内容取自行条带，连续无洞。
+            const UINT copyW = availW < spec->width ? availW : spec->width;
+            const UINT copyH = availH < spec->height ? availH : spec->height;
+            const D3D11_BOX box{UINT(offX), UINT(offY), 0, UINT(offX) + copyW,
+                                UINT(offY) + copyH, 1};
+            ctx->CopySubresourceRegion(tex_[t.slot], 0, 0, 0, 0, src, 0, &box);
+            const D3D11_BOX colBox{UINT(offX) + copyW - 1, UINT(offY), 0, UINT(offX) + copyW,
+                                   UINT(offY) + copyH, 1};
+            for (UINT c = copyW; c < spec->width; ++c)
+                ctx->CopySubresourceRegion(tex_[t.slot], 0, c, 0, 0, src, 0, &colBox);
+            const D3D11_BOX rowBox{0, UINT(offY) + copyH - 1, 0, sd.Width,
+                                   UINT(offY) + copyH, 1};
+            for (UINT r = copyH; r < spec->height; ++r)
+                ctx->CopySubresourceRegion(tex_[t.slot], 0, 0, r, 0, src, 0, &rowBox);
+        }
         const uint64_t val = ++fenceVal_;
         if (ctx4) {
             ctx4->Signal(fence_, val); // fence signal（显式同步模型，§6.6 同款）

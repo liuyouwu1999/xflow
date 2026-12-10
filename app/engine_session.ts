@@ -75,6 +75,8 @@ interface ReadyState {
   gpu: string;
   driver: string;
   reason: string;
+  vsr: number; // 驱动 RTX 超分设置（-1 未知 0 关 1..4 档 5 自动）
+  vsrHdr: number; // 驱动 RTX 视频 HDR（同口径）
 }
 
 export class EngineSession {
@@ -335,7 +337,7 @@ export class EngineSession {
   private netPollTimer: ReturnType<typeof setInterval> | null = null;
   private newDocScriptId: string | null = null;
   private linkCfg: LinkLatencyConfig = { ...DEFAULT_LINK }; // 串流链路降延迟（A1-①，页面侧钩子）
-  private ready: ReadyState = { ever: false, interp: true, nvofa: false, gpu: '', driver: '', reason: '' };
+  private ready: ReadyState = { ever: false, interp: true, nvofa: false, gpu: '', driver: '', reason: '', vsr: -1, vsrHdr: -1 };
   private lastEvent: { name: string; detail: string; at: number } | null = null;
   private readonly giveUpAfterMs: number;
 
@@ -483,6 +485,8 @@ export class EngineSession {
           gpu: this.ready.gpu,
           driver: this.ready.driver,
           reason: this.ready.reason,
+          vsr: this.ready.vsr,
+          vsrHdr: this.ready.vsrHdr,
         })})`,
       )
       .catch(() => {});
@@ -522,6 +526,8 @@ export class EngineSession {
         gpu: ready.gpu,
         driver: ready.driver,
         reason: typeof msg.reason === 'string' ? msg.reason : '',
+        vsr: ready.vsr,
+        vsrHdr: ready.vsrHdr,
       };
       if (ready.interp) this.lastEvent = null; // 链路恢复：撤销降级提示
       this.pushReady();

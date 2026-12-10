@@ -19,7 +19,7 @@ A Windows tool that enhances XStreaming game streams in real time: frame interpo
 
 English | <a href="README.md">简体中文</a>
 
-Current release: **v1.0.0.3**. Configuration and behavior may still change.
+Current release: **v1.0.0.4**. Configuration and behavior may still change.
 
 > **Unofficial notice**: this is an independent community tool, not affiliated with Microsoft, Xbox, NVIDIA, or AMD, and not an official part of XStreaming (Geocld/XStreamingDesktop). The streaming service itself is unaffected. Use at your own risk.
 

@@ -66,9 +66,15 @@ public:
             }
         }
         {
-            // temp = 与后备缓冲同尺寸同格式的可写中间纹理（后备缓冲无 UAV 绑定位，
-            // 实测 E_INVALIDARG——见文件头注）
+            // temp = 与后备缓冲同尺寸的可写中间纹理（后备缓冲无 UAV 绑定位，
+            // 实测 E_INVALIDARG——见文件头注）。
+            // 格式恒为 BGRA8：锐化的落点恒为 SDR 中间帧——SDR 模式 = 后备缓冲
+            // （BGRA8），HDR 模式 = hdr_.temp()（BGRA8，锐化在 PQ 转换之前）。
+            // 此前继承后备缓冲描述的格式：HDR 时 init 拿到 R10 描述 → temp_ = R10，
+            // 而回拷目标是 BGRA8——跨 typeless 组 CopyResource 非法，锐化结果永远
+            // 到不了 PQ 链路，黑屏/冻结且零报错（审阅 P1，2026-12-10）。
             D3D11_TEXTURE2D_DESC td = bd;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
             td.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
             td.MiscFlags = 0;
             if (FAILED(device_->CreateTexture2D(&td, nullptr, &temp_))) {
@@ -76,7 +82,7 @@ public:
                 return false;
             }
             D3D11_UNORDERED_ACCESS_VIEW_DESC ud{};
-            ud.Format = bd.Format;
+            ud.Format = td.Format;
             ud.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
             ud.Texture2D.MipSlice = 0;
             if (FAILED(device_->CreateUnorderedAccessView(temp_, &ud, &uavOut_))) {

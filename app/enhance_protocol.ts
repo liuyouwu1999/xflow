@@ -136,6 +136,8 @@ export interface ReadyInfo {
   gpu: string;
   driver: string;
   apiVersion: string;
+  vsr: number; // 驱动 RTX 超分设置：-1 未知 0 关 1..4 档 5 自动（注册表只读）
+  vsrHdr: number; // 驱动 RTX 视频 HDR：同口径
 }
 
 export interface Telemetry {
@@ -175,6 +177,8 @@ export function asReady(msg: EngineMessage): ReadyInfo | null {
     gpu: typeof msg.gpu === 'string' ? msg.gpu : '',
     driver: typeof msg.driver === 'string' ? msg.driver : '',
     apiVersion: typeof msg.apiVersion === 'string' ? msg.apiVersion : '',
+    vsr: typeof caps.vsr === 'number' ? caps.vsr : -1,
+    vsrHdr: typeof caps.vsrHdr === 'number' ? caps.vsrHdr : -1,
   };
 }
 

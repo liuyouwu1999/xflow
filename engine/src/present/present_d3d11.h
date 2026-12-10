@@ -188,6 +188,8 @@ public:
         // RCAS 锐化 pass（E3）：后备缓冲 UAV 绑定失败则 ready()=false，逐帧退回拷贝
         rcas_.init(device_, backBuffer_);
         tone_.init(device_); // 影调增强（E6）：init 失败只影响该 pass，ready()=false 自动跳过
+        hdr_.init(device_);  // HDR 输出（HDR-M1）：同上。此前从未初始化——桌面 HDR 开启时
+                             // activate HDR 会走 ensureTemp 在 device_=NULL 上崩（2026-12-09 转储实锤）
         splitVerifyOn_ = splitVerifyEnv_();
         // 覆盖层帧转储（诊断）：触发文件 = <exe目录>\dump	rigger。
         // 存在即开始：每秒存一帧 BMP（最多 20 帧），然后删除触发文件。
@@ -1216,6 +1218,12 @@ private:
     // 设色彩空间。失败 = 留在当前格式，hdrActive_ 不翻转。
     bool applyHdrMode(bool hdr)
     {
+        if (hdr && !hdr_.ready()) {
+            // HDR pass 初始化失败（如 CS 建不出来）：动交换链之前就拒绝，如实留在 SDR，
+            // 上层 hdrActive_ 保持 false（2026-12-09：此前从未 init，激活即空指针崩溃）
+            logLine("present11: HDR pass 未就绪，留在 SDR");
+            return false;
+        }
         const DXGI_FORMAT fmt = hdr ? DXGI_FORMAT_R10G10B10A2_UNORM
                                     : DXGI_FORMAT_B8G8R8A8_UNORM;
         safeRelease(backBuffer_);
